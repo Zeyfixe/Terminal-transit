@@ -3,7 +3,7 @@
 Every rule in style.css that uses a literal colour gets a twin under
 html[data-theme="<name>"]: neutral greys are inverted onto the theme's scale and
 accent colours re-mapped for contrast. Hand-tuned overrides are appended.
-Run: python3 tools/themes.py   (writes theme-light.css and theme-carpostal.css)
+Run: python3 tools/themes.py   (writes theme-light.css, theme-carpostal.css and theme-bls.css)
 """
 import re, sys, pathlib
 
@@ -18,6 +18,9 @@ THEMES = {
     # CarPostal: PostBus yellow #FFCC00 background scale, graphite text, Swiss-red accents.
     "carpostal": {"accent": {"amber": (138, 59, 0), "red": (200, 0, 26), "green": (27, 94, 40)},
                   "lo": (34, 34, 34), "hi": (255, 204, 0)},
+    # BLS: dark slate scale (not inverted), BLS green #82BC00 accents; shadows stay dark.
+    "bls": {"accent": {"amber": (232, 176, 74), "red": (255, 94, 80), "green": (130, 188, 0)},
+            "lo": (233, 238, 228), "hi": (15, 22, 29), "shadow": 1.0},
 }
 T = THEMES["light"]
 
@@ -42,7 +45,7 @@ def hexsub(m):
 def rgbasub(m):
     r, g, b = (int(m.group(i)) for i in (1, 2, 3))
     a = float(m.group(4)) if m.group(4) else 1.0
-    if (r, g, b) == (0, 0, 0): return f"rgba(0,0,0,{round(a * 0.22, 3)})"
+    if (r, g, b) == (0, 0, 0): return f"rgba(0,0,0,{round(a * T.get('shadow', 0.22), 3)})"
     r, g, b = mapc(r, g, b)
     return f"rgba({r},{g},{b},{a})"
 
@@ -110,6 +113,20 @@ html[data-theme="carpostal"] .tl li.mine{background:#fff1b8}
 html[data-theme="carpostal"] .tl li.mine .d{background:#d8001c;border-color:#d8001c;box-shadow:0 0 0 4px rgba(216,0,28,.15)}
 html[data-theme="carpostal"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.18)}
 html[data-theme="carpostal"] .leaflet-control-attribution{background:rgba(255,250,240,.9)!important}
+""", "bls": """
+/* Hand-tuned BLS details: slate ground, light type, BLS green #82BC00 accents */
+:root[data-theme="bls"]{--bg:#0f161d;--surface:#151e27;--surface-2:#1c2733;--text:#e9eee4;--text-muted:#96a2aa;--dim:#4f5c66;--border:#2a3642;--border-hi:#82bc00;--accent:#82bc00;--accent-fg:#0f161d;--ok:#82bc00;--map-route:#c9d2cc;--map-sel:#82bc00;--map-bg:#0f161d;--map-past:#4f5c66;--map-pastfill:#18222c;color-scheme:dark}
+:root[data-theme="bls"] .tt-dark{filter:invert(1) hue-rotate(180deg) grayscale(1) brightness(.8) contrast(1.1) sepia(.35) hue-rotate(170deg) saturate(1.3)}
+html[data-theme="bls"] .cursor,html[data-theme="bls"] .prompt{color:#82bc00}
+html[data-theme="bls"] .top{border-bottom:2px solid #82bc00}
+html[data-theme="bls"] .themesel button[aria-pressed="true"],html[data-theme="bls"] .seg button[aria-pressed="true"]{background:#82bc00;color:#0f161d}
+html[data-theme="bls"] .seg button[aria-pressed="true"]{box-shadow:none}
+html[data-theme="bls"] .lines button[aria-pressed="true"],html[data-theme="bls"] #tNow[aria-pressed="true"]{border-color:#82bc00}
+html[data-theme="bls"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="bls"] .tl li.mine{background:#1c2733}
+html[data-theme="bls"] .tl li.mine .d{background:#82bc00;border-color:#82bc00;box-shadow:0 0 0 4px rgba(130,188,0,.2)}
+html[data-theme="bls"] .row:hover{background:#1a2430}
+html[data-theme="bls"] .leaflet-control-attribution{background:rgba(15,22,29,.85)!important}
 """}
 
 for NAME, T in THEMES.items():

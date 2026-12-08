@@ -883,8 +883,8 @@
   else {
     selectStation({ id: initial.id, name: initial.name });
   }
-  // Themes: Obsidian (default, pure black), CFF / SBB (light) and CarPostal (yellow); saved per browser.
-  const THEMES = { light: "#ffffff", dark: "#000000", carpostal: "#ffcc00" };
+  // Themes: Obsidian (default, pure black), CFF / SBB (light), CarPostal (yellow) and BLS (slate, green); saved per browser.
+  const THEMES = { light: "#ffffff", dark: "#000000", carpostal: "#ffcc00", bls: "#0f161d" };
   const themeBtns = [...document.querySelectorAll("[data-theme-set]")];
   function applyTheme(t) {
     if (!THEMES[t]) t = "dark";
