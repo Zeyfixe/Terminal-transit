@@ -117,15 +117,17 @@
     </section>
 
     <nav class="modes" id="tripModes" aria-label="Type de connexion"></nav>
+    <div class="tripmore">
+      <button type="button" id="earlier" class="ghost" hidden aria-label="Connexions plus tôt">↑ PLUS TÔT</button>
+    </div>
     <div class="board trips" role="list" aria-label="Connexions">
       <div class="trow head" aria-hidden="true">
         <span>DÉPART</span><span>ARRIVÉE</span><span class="r">DURÉE</span><span class="r">CORRESP.</span><span>LIGNES</span><span class="r">VOIE</span><span></span>
       </div>
       <div id="tripRows"><div class="msg">SAISISSEZ UN DÉPART ET UNE ARRIVÉE</div></div>
     </div>
-    <div class="tripfoot">
-      <button type="button" id="earlier" class="ghost" hidden>← PLUS TÔT</button>
-      <button type="button" id="later" class="ghost" hidden>PLUS TARD →</button>
+    <div class="tripmore">
+      <button type="button" id="later" class="ghost" hidden aria-label="Connexions plus tard">↓ PLUS TARD</button>
     </div>
   </main>
 

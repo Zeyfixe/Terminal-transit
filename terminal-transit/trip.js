@@ -199,13 +199,64 @@
 
   function connKey(c) { return `${c.from.departureTimestamp}|${(c.products || []).join(",")}|${c.to.arrivalTimestamp}`; }
 
+  function connParams(q) {
+    const params = new URLSearchParams({ from: q.from.id || q.from.name, to: q.to.id || q.to.name, limit: String(LIMIT) });
+    if (q.date) params.set("date", q.date);
+    if (q.time) params.set("time", q.time);
+    if (q.isArrival) params.set("isArrivalTime", "1");
+    return params;
+  }
+
+  const getConns = async (q) => {
+    const res = await ttFetch(`api/connections?${connParams(q)}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()).connections || [];
+  };
+  // Connections departing in the `span` minutes before `dep0` (epoch s), paged forward so slow buses
+  // are not skipped. If there are none, "arrive by" the first result's arrival jumps over the gap.
+  async function fetchBefore(q, first, span) {
+    const dep0 = first.from.departureTimestamp, out = new Map();
+    let t = dep0 - span * 60;
+    for (let i = 0; i < 4; i++) {
+      const z = zurichParts(t * 1000);
+      const list = await getConns({ ...q, date: z.date, time: z.time, isArrival: false });
+      list.filter((c) => c.from.departureTimestamp < dep0).forEach((c) => out.set(connKey(c), c));
+      const last = Math.max(0, ...list.map((c) => c.from.departureTimestamp));
+      if (!list.length || last >= dep0 || last < t) break;
+      t = last + 60;
+    }
+    if (!out.size) {
+      const z = zurichParts(first.to.arrivalTimestamp * 1000 - 60000);
+      (await getConns({ ...q, date: z.date, time: z.time, isArrival: true }))
+        .filter((c) => c.from.departureTimestamp < dep0).forEach((c) => out.set(connKey(c), c));
+    }
+    return [...out.values()];
+  }
+  function prepend(list) {
+    const seen = new Set(state.conns.map(connKey));
+    const add = list.filter((c) => !seen.has(connKey(c)));
+    state.conns = add.concat(state.conns).sort((a, b) => a.from.departureTimestamp - b.from.departureTimestamp);
+    return add.length;
+  }
+
+  // As in the CFF app, a timed search also shows the last connection before the requested time.
+  async function addPrevious(q) {
+    const first = state.conns[0];
+    if (!first || state.query !== q || state.conns.some((c) => c._before)) return;
+    try {
+      const prev = (await fetchBefore(q, first, 30)).sort((a, b) => b.from.departureTimestamp - a.from.departureTimestamp)[0];
+      if (!prev || state.query !== q || state.conns.some((c) => c._before)) return;
+      if (prepend([Object.assign(prev, { _before: true })])) renderRows();
+    } catch { /* optional extra row */ }
+  }
+
   let timer = null;
   async function search(q, { quiet = false, append = 0 } = {}) {
-    clearTimeout(timer);
+    if (!append) clearTimeout(timer);
     if (state.ctrl) state.ctrl.abort();
     const ctrl = new AbortController();
     state.ctrl = ctrl;
-    state.query = q;
+    if (!append) state.query = q;
     state.loading = true;
     if (!append) {
       el.title.textContent = `${q.from.name} → ${q.to.name}`;
@@ -213,12 +264,8 @@
       if (!quiet) { state.conns = []; renderRows(); }
     }
     renderStatus();
-    const params = new URLSearchParams({ from: q.from.id || q.from.name, to: q.to.id || q.to.name, limit: String(LIMIT) });
-    if (q.date) params.set("date", q.date);
-    if (q.time) params.set("time", q.time);
-    if (q.isArrival) params.set("isArrivalTime", "1");
     try {
-      const res = await ttFetch(`api/connections?${params}`, { signal: ctrl.signal, cache: "no-store" });
+      const res = await ttFetch(`api/connections?${connParams(q)}`, { signal: ctrl.signal, cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       const list = data.connections || [];
@@ -229,7 +276,11 @@
         const seen = new Set(state.conns.map(connKey));
         state.conns = list.filter((c) => !seen.has(connKey(c))).concat(state.conns);
       } else {
-        state.conns = list;
+        // A quiet refresh keeps the earlier connections already shown (PLUS TÔT, previous one).
+        const keys = new Set(list.map(connKey)), ts = list.map((c) => c.from.departureTimestamp);
+        const lo = Math.min(...ts), hi = Math.max(...ts);
+        const kept = quiet && list.length ? state.conns.filter((c) => !keys.has(connKey(c)) && (c.from.departureTimestamp < lo || c.from.departureTimestamp > hi)) : [];
+        state.conns = kept.concat(list);
         if (data.from && data.from.name && !q.from.id) el.title.textContent = `${data.from.name} → ${(data.to && data.to.name) || q.to.name}`;
       }
       state.conns.sort((a, b) => a.from.departureTimestamp - b.from.departureTimestamp);
@@ -245,7 +296,10 @@
         state.loading = false;
         renderRows();
         renderStatus();
-        if (!append) timer = setTimeout(refresh, state.error ? 8000 : REFRESH_MS);
+        if (!append) {
+          timer = setTimeout(refresh, state.error ? 8000 : REFRESH_MS);
+          if (q.time && !q.isArrival && !state.error) addPrevious(q);
+        }
       }
     }
   }
@@ -264,12 +318,28 @@
     const t = zurichParts(last.from.departureTimestamp * 1000 + 60000);
     search({ ...state.query, date: t.date, time: t.time, isArrival: false }, { append: 1 });
   });
-  el.earlier.addEventListener("click", () => {
-    const first = state.conns[0];
-    if (!first || !state.query) return;
-    const t = zurichParts(first.to.arrivalTimestamp * 1000 - 60000);
-    search({ ...state.query, date: t.date, time: t.time, isArrival: true }, { append: -1 });
+  el.earlier.addEventListener("click", async () => {
+    const first = state.conns[0], q = state.query;
+    if (!first || !q || state.earlierBusy) return;
+    state.earlierBusy = true;
+    renderRows();
+    try {
+      const list = await fetchBefore(q, first, 60);
+      if (state.query === q && !prepend(list)) notify("AUCUNE CONNEXION PLUS TÔT TROUVÉE.", "", 5000);
+    } catch {
+      notify("ERREUR API — CONNEXIONS PLUS TÔT INDISPONIBLES. RÉESSAYEZ.", "err", 6000);
+    } finally {
+      state.earlierBusy = false;
+      renderRows();
+    }
   });
+  // Rows departing before the requested time (previous connection, PLUS TÔT) are tagged as such.
+  const beforeReq = (c) => {
+    const q = state.query;
+    if (!q || !q.time || q.isArrival) return "";
+    const z = zurichParts(c.from.departureTimestamp * 1000);
+    return `${z.date} ${z.time}` < `${q.date} ${q.time}` ? `<span class="est before">AVANT ${esc(q.time)}</span>` : "";
+  };
 
   // ---------- rendering ----------
   const strip = (p) => (p ? String(p).replace(/!$/, "") : null);
@@ -409,7 +479,7 @@
         const changed = (c.sections || []).some((s) => s.journey && ((stopInfo(s.departure, "dep") || {}).platformChanged || (stopInfo(s.arrival, "arr") || {}).platformChanged));
         return `<div class="conn${open ? " open" : ""}${cd.cls === "gone" ? " gone" : ""}" role="listitem">
           <button type="button" class="trow" data-key="${esc(key)}" aria-expanded="${open}">
-            <span class="c-dep">${c.estimated ? "<i class='tilde'>~</i>" : ""}${timeCell(dep)}<span class="cd ${cd.cls}">${cd.text}</span>${c.estimated ? `<span class="est">HEURE ESTIMÉE</span>` : ""}${c.originOffset ? `<span class="orig">DEP. ${esc(c.originOffset.name.split(",").slice(1).join(",").trim().toUpperCase() || c.originOffset.name.toUpperCase())} · ${c.originOffset.m} M</span>` : ""}</span>
+            <span class="c-dep">${c.estimated ? "<i class='tilde'>~</i>" : ""}${timeCell(dep)}<span class="cd ${cd.cls}">${cd.text}</span>${c.estimated ? `<span class="est">HEURE ESTIMÉE</span>` : ""}${beforeReq(c)}${c.originOffset ? `<span class="orig">DEP. ${esc(c.originOffset.name.split(",").slice(1).join(",").trim().toUpperCase() || c.originOffset.name.toUpperCase())} · ${c.originOffset.m} M</span>` : ""}</span>
             <span class="c-arr">${timeCell(arr)}</span>
             <span class="c-dur r">${durText(c.duration)}</span>
             <span class="c-tr r${tr ? "" : " direct"}">${tr ? `${tr} CORRESP.` : "DIRECT"}</span>
@@ -422,6 +492,8 @@
       }).join("");
     }
     el.later.hidden = el.earlier.hidden = !state.conns.length;
+    el.later.disabled = el.earlier.disabled = !!state.loading || state.earlierBusy;
+    el.earlier.textContent = state.earlierBusy ? "CHARGEMENT…" : "↑ PLUS TÔT";
     if (pendingInfo.length) Promise.all([...new Set(pendingInfo)].map(TT.getInfo)).then(() => renderRows());
 
     const delayed = state.conns.filter((c) => (c.sections || []).some((s) => s.journey && ((stopInfo(s.departure, "dep") || {}).delay > 0)));

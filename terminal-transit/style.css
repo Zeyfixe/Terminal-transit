@@ -229,8 +229,11 @@ h1{margin:6px 0 0;font-size:34px;font-weight:700;letter-spacing:.04em;text-trans
 .stop .sn{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .walk,.xfer{font-size:10px;letter-spacing:.2em;color:var(--text-muted);padding:2px 0 2px 16px;border-left:1px dashed var(--dim);margin-left:1px}
 .xfer{color:var(--text)}
-.tripfoot{display:flex;justify-content:space-between;gap:8px}
-.tripfoot [hidden]{display:none}
+.tripmore{display:flex;justify-content:center}
+.tripmore [hidden]{display:none}
+.tripmore button{min-width:180px}
+.tripmore button:disabled{opacity:.5;cursor:progress}
+.est.before{color:var(--text-muted);border-color:var(--dim)}
 
 @media (max-width:820px){
   .views{align-self:stretch}
