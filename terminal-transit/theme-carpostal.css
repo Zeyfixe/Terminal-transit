@@ -82,16 +82,25 @@ html[data-theme="carpostal"] .tl li.past .d{border-color:#c19c0a;background:#eeb
 html[data-theme="carpostal"] .tl li.veh-here::before{background:linear-gradient(#cea707 0 50%,var(--text) 50% 100%)}
 html[data-theme="carpostal"] .tl li.veh-here .n{color:#ffcc00}
 /* Hand-tuned CarPostal details: yellow ground, graphite type, red only for accents */
-:root[data-theme="carpostal"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#ffcc00;--surface:#ffd84d;--surface-2:#ffe17a;--text:#222222;--text-muted:#5a4a12;--dim:#b08e1c;--border:#d9ad00;--border-hi:#222222;--accent:#d8001c;--accent-fg:#ffffff;--map-route:#222222;--map-sel:#d8001c;--map-bg:#fff6cc;--map-past:#a8986a;--map-pastfill:#f2e6b8;color-scheme:light}
+:root[data-theme="carpostal"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#ffcc00;--surface:#ffd633;--surface-2:#ffe066;--text:#1f1f1f;--text-muted:#5c4a00;--dim:#8c7215;--border:#e0b400;--border-hi:#1f1f1f;--accent:#d8001c;--warn:#8a4b00;--ok:#1b6b2f;--accent-fg:#ffffff;--map-route:#222222;--map-sel:#d8001c;--map-bg:#fff6cc;--map-past:#a8986a;--map-pastfill:#f2e6b8;color-scheme:light}
 :root[data-theme="carpostal"] .tt-dark{filter:sepia(.3) saturate(1.15) brightness(1.02)}
 html[data-theme="carpostal"] .cursor,html[data-theme="carpostal"] .prompt{color:#d8001c}
 html[data-theme="carpostal"] .top{border-bottom:3px solid #222}
-html[data-theme="carpostal"] .board,html[data-theme="carpostal"] .sheet,html[data-theme="carpostal"] .bsheet,html[data-theme="carpostal"] .mappanel,html[data-theme="carpostal"] .livepanel.bsheet{background:#fffaf0}
-html[data-theme="carpostal"] .bs-peek,html[data-theme="carpostal"] .mapmsg{background:#fffaf0}
-html[data-theme="carpostal"] .row:hover{background:#fff1b8}
+html[data-theme="carpostal"] .board,html[data-theme="carpostal"] .sheet,html[data-theme="carpostal"] .bsheet,html[data-theme="carpostal"] .mappanel,html[data-theme="carpostal"] .livepanel.bsheet{background:#ffffff}
+html[data-theme="carpostal"] .bs-peek,html[data-theme="carpostal"] .mapmsg{background:#ffffff}
+html[data-theme="carpostal"] .board .row,html[data-theme="carpostal"] .board .trow{border-color:#efe3b0}
+html[data-theme="carpostal"] .row:hover{background:#fff8dc}
+html[data-theme="carpostal"] .row .line .mi,html[data-theme="carpostal"] .sheettitle .mi{background:#ffcc00;border-color:#1f1f1f}
+html[data-theme="carpostal"] .board .est,html[data-theme="carpostal"] .board .occ{border-color:#e0c25a}
+html[data-theme="carpostal"] .themesel button[aria-pressed="true"]{background:#1f1f1f;color:#ffcc00}
+html[data-theme="carpostal"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #d8001c}
 html[data-theme="carpostal"] .lmk-bus{background:#ffcc00;color:#222;border-color:#222;box-shadow:0 0 0 2px #ffcc00,0 3px 10px rgba(0,0,0,.25)}
 html[data-theme="carpostal"] .lmk-train{background:#d8001c;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #d8001c,0 3px 10px rgba(0,0,0,.25)}
 html[data-theme="carpostal"] .tl li.mine{background:#fff1b8}
 html[data-theme="carpostal"] .tl li.mine .d{background:#d8001c;border-color:#d8001c;box-shadow:0 0 0 4px rgba(216,0,28,.15)}
 html[data-theme="carpostal"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.18)}
 html[data-theme="carpostal"] .leaflet-control-attribution{background:rgba(255,250,240,.9)!important}
+/* Polish: flat, crisp panels and badges (no offset slab shadows) */
+html[data-theme="carpostal"] .board,html[data-theme="carpostal"] .disrupt,html[data-theme="carpostal"] .sheetpanel,html[data-theme="carpostal"] .livewrap{box-shadow:0 1px 2px rgba(60,45,0,.12),0 6px 18px -10px rgba(60,45,0,.35)}
+html[data-theme="carpostal"] .badge,html[data-theme="carpostal"] .lines button[aria-pressed="true"],html[data-theme="carpostal"] .row .line .mi,html[data-theme="carpostal"] .sheettitle .mi{box-shadow:none}
+html[data-theme="carpostal"] .modes button[aria-pressed="true"],html[data-theme="carpostal"] .views button[aria-pressed="true"],html[data-theme="carpostal"] .toggles button[aria-pressed="true"]{box-shadow:none}
