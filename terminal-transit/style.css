@@ -5,10 +5,12 @@
   --accent:#e8e4d8; --accent-fg:#000000;
   --warn:#e8b04a; --alert:#ff4d3d; --ok:#9fd8a0;
   --radius:0px;
-  --font:"JetBrains Mono","Courier New",Courier,ui-monospace,monospace;
+  --font:"JetBrains Mono","SF Mono",SFMono-Regular,ui-monospace,Menlo,Consolas,"Courier New",Courier,monospace;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
+button,input,select,textarea{font-family:inherit}
+html .leaflet-container,html .leaflet-container .leaflet-control-zoom-in,html .leaflet-container .leaflet-control-zoom-out{font-family:var(--font)}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 a{color:var(--text);text-decoration:none;border-bottom:1px solid var(--dim)}
 a:hover{border-color:var(--text)}

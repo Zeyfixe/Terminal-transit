@@ -100,7 +100,7 @@ def convert(text):
 
 EXTRA = {"light": """
 /* Hand-tuned CFF / SBB details */
-:root[data-theme="light"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#f6f6f6;--surface:#ffffff;--surface-2:#f0f0f0;--text:#161616;--text-muted:#636363;--dim:#999999;--border:#dcdcdc;--border-hi:#161616;--accent:#eb0000;--accent-fg:#ffffff;--warn:#9a5800;--alert:#d30000;--ok:#1b7a35;--map-route:#2b2b2b;--map-sel:#eb0000;--map-bg:#ffffff;--map-past:#b8b6b1;--map-pastfill:#efefed;color-scheme:light}
+:root[data-theme="light"]{--bg:#f6f6f6;--surface:#ffffff;--surface-2:#f0f0f0;--text:#161616;--text-muted:#636363;--dim:#999999;--border:#dcdcdc;--border-hi:#161616;--accent:#eb0000;--accent-fg:#ffffff;--warn:#9a5800;--alert:#d30000;--ok:#1b7a35;--map-route:#2b2b2b;--map-sel:#eb0000;--map-bg:#ffffff;--map-past:#b8b6b1;--map-pastfill:#efefed;color-scheme:light}
 :root[data-theme="light"] .tt-dark{filter:grayscale(.35) contrast(.95) brightness(1.02)}
 html[data-theme="light"] .cursor,html[data-theme="light"] .prompt{color:#eb0000}
 html[data-theme="light"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.25)}
@@ -117,7 +117,7 @@ html[data-theme="light"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.14)}
 html[data-theme="light"] .leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
 """, "carpostal": """
 /* Hand-tuned CarPostal details: yellow ground, graphite type, red only for accents */
-:root[data-theme="carpostal"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#ffcc00;--surface:#ffd633;--surface-2:#ffe066;--text:#1f1f1f;--text-muted:#5c4a00;--dim:#8c7215;--border:#e0b400;--border-hi:#1f1f1f;--accent:#d8001c;--warn:#8a4b00;--ok:#1b6b2f;--accent-fg:#ffffff;--map-route:#222222;--map-sel:#d8001c;--map-bg:#fff6cc;--map-past:#a8986a;--map-pastfill:#f2e6b8;color-scheme:light}
+:root[data-theme="carpostal"]{--bg:#ffcc00;--surface:#ffd633;--surface-2:#ffe066;--text:#1f1f1f;--text-muted:#5c4a00;--dim:#8c7215;--border:#e0b400;--border-hi:#1f1f1f;--accent:#d8001c;--warn:#8a4b00;--ok:#1b6b2f;--accent-fg:#ffffff;--map-route:#222222;--map-sel:#d8001c;--map-bg:#fff6cc;--map-past:#a8986a;--map-pastfill:#f2e6b8;color-scheme:light}
 :root[data-theme="carpostal"] .tt-dark{filter:sepia(.3) saturate(1.15) brightness(1.02)}
 html[data-theme="carpostal"] .cursor,html[data-theme="carpostal"] .prompt{color:#d8001c}
 html[data-theme="carpostal"] .top{border-bottom:3px solid #222}
@@ -154,7 +154,7 @@ html[data-theme="bls"] input:focus-visible,html[data-theme="bls"] button:focus-v
 html[data-theme="bls"] .leaflet-control-attribution{background:rgba(15,22,29,.85)!important}
 """, "cff-dark": """
 /* Hand-tuned CFF / SBB night details: graphite ground, light type, SBB red #EB0000 */
-:root[data-theme="cff-dark"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#121212;--surface:#1a1a1a;--surface-2:#242424;--text:#ececec;--text-muted:#a3a3a3;--dim:#5e5e5e;--border:#2e2e2e;--border-hi:#6b6b6b;--accent:#eb0000;--accent-fg:#ffffff;--warn:#f0a63a;--alert:#ff5c54;--ok:#58c470;--map-route:#d6d6d6;--map-sel:#eb0000;--map-bg:#121212;--map-past:#5e5e5e;--map-pastfill:#1d1d1d;color-scheme:dark}
+:root[data-theme="cff-dark"]{--bg:#121212;--surface:#1a1a1a;--surface-2:#242424;--text:#ececec;--text-muted:#a3a3a3;--dim:#5e5e5e;--border:#2e2e2e;--border-hi:#6b6b6b;--accent:#eb0000;--accent-fg:#ffffff;--warn:#f0a63a;--alert:#ff5c54;--ok:#58c470;--map-route:#d6d6d6;--map-sel:#eb0000;--map-bg:#121212;--map-past:#5e5e5e;--map-pastfill:#1d1d1d;color-scheme:dark}
 html[data-theme="cff-dark"] .cursor,html[data-theme="cff-dark"] .prompt{color:#ff3b30}
 html[data-theme="cff-dark"] .top{border-bottom:2px solid #eb0000}
 html[data-theme="cff-dark"] .board,html[data-theme="cff-dark"] .sheet,html[data-theme="cff-dark"] .bsheet,html[data-theme="cff-dark"] .mappanel{background:#171717}
@@ -170,7 +170,7 @@ html[data-theme="cff-dark"] input:focus-visible,html[data-theme="cff-dark"] butt
 html[data-theme="cff-dark"] .leaflet-control-attribution{background:rgba(18,18,18,.85)!important}
 """, "carpostal-dark": """
 /* Hand-tuned CarPostal night details: warm graphite ground, light type, PostBus yellow #FFCC00 */
-:root[data-theme="carpostal-dark"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#161512;--surface:#1d1c18;--surface-2:#27251f;--text:#f2ede0;--text-muted:#b3ab95;--dim:#645e4f;--border:#332f26;--border-hi:#7a7260;--accent:#ffcc00;--accent-fg:#1f1f1f;--warn:#ffaa33;--alert:#ff6050;--ok:#68c870;--map-route:#e6dfcc;--map-sel:#ffcc00;--map-bg:#161512;--map-past:#645e4f;--map-pastfill:#201e19;color-scheme:dark}
+:root[data-theme="carpostal-dark"]{--bg:#161512;--surface:#1d1c18;--surface-2:#27251f;--text:#f2ede0;--text-muted:#b3ab95;--dim:#645e4f;--border:#332f26;--border-hi:#7a7260;--accent:#ffcc00;--accent-fg:#1f1f1f;--warn:#ffaa33;--alert:#ff6050;--ok:#68c870;--map-route:#e6dfcc;--map-sel:#ffcc00;--map-bg:#161512;--map-past:#645e4f;--map-pastfill:#201e19;color-scheme:dark}
 :root[data-theme="carpostal-dark"] .tt-dark{filter:invert(1) hue-rotate(180deg) grayscale(1) brightness(.78) contrast(1.12) sepia(.25)}
 html[data-theme="carpostal-dark"] .cursor,html[data-theme="carpostal-dark"] .prompt{color:#ffcc00}
 html[data-theme="carpostal-dark"] .top{border-bottom:3px solid #ffcc00}
@@ -188,7 +188,7 @@ html[data-theme="carpostal-dark"] input:focus-visible,html[data-theme="carpostal
 html[data-theme="carpostal-dark"] .leaflet-control-attribution{background:rgba(22,21,18,.85)!important}
 """, "bls-light": """
 /* Hand-tuned BLS day details: white ground, slate type, BLS green #82BC00 accents */
-:root[data-theme="bls-light"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#f3f5f1;--surface:#ffffff;--surface-2:#eef1ea;--text:#0f161d;--text-muted:#56626b;--dim:#8f9aa2;--border:#d8ded3;--border-hi:#0f161d;--accent:#82bc00;--accent-fg:#0f161d;--warn:#9a5800;--alert:#c8102e;--ok:#3d7a00;--map-route:#2b343c;--map-sel:#6a9e00;--map-bg:#ffffff;--map-past:#b6bdb3;--map-pastfill:#eef1ea;color-scheme:light}
+:root[data-theme="bls-light"]{--bg:#f3f5f1;--surface:#ffffff;--surface-2:#eef1ea;--text:#0f161d;--text-muted:#56626b;--dim:#8f9aa2;--border:#d8ded3;--border-hi:#0f161d;--accent:#82bc00;--accent-fg:#0f161d;--warn:#9a5800;--alert:#c8102e;--ok:#3d7a00;--map-route:#2b343c;--map-sel:#6a9e00;--map-bg:#ffffff;--map-past:#b6bdb3;--map-pastfill:#eef1ea;color-scheme:light}
 :root[data-theme="bls-light"] .tt-dark{filter:grayscale(.4) contrast(.95) brightness(1.02)}
 html[data-theme="bls-light"] .cursor,html[data-theme="bls-light"] .prompt{color:#4f7d00}
 html[data-theme="bls-light"] .top{border-bottom:3px solid #82bc00}
@@ -206,6 +206,10 @@ html[data-theme="bls-light"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.14)}
 html[data-theme="bls-light"] .leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
 """}
 
+# Transport themes use a Swiss transit sans-serif; Obsidian keeps the monospace stack from style.css.
+SANS = '"Helvetica Neue",Helvetica,Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif'
+FONT = ':root[data-theme="{n}"]{{--font:{sans}}}\n'
+
 POLISH = """
 /* Polish: flat, crisp panels and badges (no offset slab shadows) */
 html[data-theme="{n}"] .board,html[data-theme="{n}"] .disrupt,html[data-theme="{n}"] .sheetpanel,html[data-theme="{n}"] .livewrap{{box-shadow:{panel}}}
@@ -221,4 +225,4 @@ PANEL = {"light": "0 1px 2px rgba(0,0,0,.06),0 4px 16px -8px rgba(0,0,0,.12)",
 
 for NAME, T in THEMES.items():
     out = pathlib.Path(__file__).resolve().parent.parent.joinpath(f"theme-{NAME}.css")
-    out.write_text(f"/* Generated by tools/themes.py from style.css — do not edit by hand. */\n" + convert(css) + "\n" + EXTRA[NAME].strip() + "\n" + POLISH.format(n=NAME, panel=PANEL[NAME]).strip() + "\n")
+    out.write_text(f"/* Generated by tools/themes.py from style.css — do not edit by hand. */\n" + convert(css) + "\n" + FONT.format(n=NAME, sans=SANS) + EXTRA[NAME].strip() + "\n" + POLISH.format(n=NAME, panel=PANEL[NAME]).strip() + "\n")

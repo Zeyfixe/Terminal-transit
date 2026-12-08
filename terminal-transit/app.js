@@ -883,16 +883,16 @@
   else {
     selectStation({ id: initial.id, name: initial.name });
   }
-  // Themes: Obsidian (default, always pure black whatever the system), CFF / SBB, CarPostal and BLS; saved per browser.
+  // Themes: CFF / SBB (default), Obsidian (always pure black whatever the system), CarPostal and BLS; saved per browser.
   // The transport themes follow the system light/dark setting (prefers-color-scheme).
   const THEMES = { dark: null, light: ["light", "cff-dark"], carpostal: ["carpostal", "carpostal-dark"], bls: ["bls-light", "bls"] };
   const THEME_COLOR = { light: "#ffffff", "cff-dark": "#121212", carpostal: "#ffcc00", "carpostal-dark": "#161512", bls: "#0f161d", "bls-light": "#f3f5f1" };
   const sysDark = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
   const themeBtns = [...document.querySelectorAll("[data-theme-set]")];
-  let themePref = "dark";
+  let themePref = "light";
   try { const s = localStorage.getItem("tt-theme"); if (s in THEMES) themePref = s; } catch { /* private mode */ }
   function applyTheme(t) {
-    if (!(t in THEMES)) t = "dark";
+    if (!(t in THEMES)) t = "light";
     themePref = t;
     const v = THEMES[t] ? THEMES[t][sysDark && sysDark.matches ? 1 : 0] : null;
     if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;

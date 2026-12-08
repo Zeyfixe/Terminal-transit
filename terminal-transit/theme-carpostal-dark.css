@@ -81,8 +81,9 @@ html[data-theme="carpostal-dark"] .tl li.past::before{border-left-color:#46443f}
 html[data-theme="carpostal-dark"] .tl li.past .d{border-color:#54524c;background:#272622}
 html[data-theme="carpostal-dark"] .tl li.veh-here::before{background:linear-gradient(#46443f 0 50%,var(--text) 50% 100%)}
 html[data-theme="carpostal-dark"] .tl li.veh-here .n{color:#161512}
+:root[data-theme="carpostal-dark"]{--font:"Helvetica Neue",Helvetica,Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 /* Hand-tuned CarPostal night details: warm graphite ground, light type, PostBus yellow #FFCC00 */
-:root[data-theme="carpostal-dark"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#161512;--surface:#1d1c18;--surface-2:#27251f;--text:#f2ede0;--text-muted:#b3ab95;--dim:#645e4f;--border:#332f26;--border-hi:#7a7260;--accent:#ffcc00;--accent-fg:#1f1f1f;--warn:#ffaa33;--alert:#ff6050;--ok:#68c870;--map-route:#e6dfcc;--map-sel:#ffcc00;--map-bg:#161512;--map-past:#645e4f;--map-pastfill:#201e19;color-scheme:dark}
+:root[data-theme="carpostal-dark"]{--bg:#161512;--surface:#1d1c18;--surface-2:#27251f;--text:#f2ede0;--text-muted:#b3ab95;--dim:#645e4f;--border:#332f26;--border-hi:#7a7260;--accent:#ffcc00;--accent-fg:#1f1f1f;--warn:#ffaa33;--alert:#ff6050;--ok:#68c870;--map-route:#e6dfcc;--map-sel:#ffcc00;--map-bg:#161512;--map-past:#645e4f;--map-pastfill:#201e19;color-scheme:dark}
 :root[data-theme="carpostal-dark"] .tt-dark{filter:invert(1) hue-rotate(180deg) grayscale(1) brightness(.78) contrast(1.12) sepia(.25)}
 html[data-theme="carpostal-dark"] .cursor,html[data-theme="carpostal-dark"] .prompt{color:#ffcc00}
 html[data-theme="carpostal-dark"] .top{border-bottom:3px solid #ffcc00}
