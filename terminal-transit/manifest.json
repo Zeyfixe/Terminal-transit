@@ -3,7 +3,7 @@
   "short_name": "Transit",
   "description": "Départs, itinéraires et carte des transports publics suisses.",
   "lang": "fr",
-  "id": "./index.html",
+  "id": "/Terminal-transit/terminal-transit/",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
