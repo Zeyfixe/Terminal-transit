@@ -6,6 +6,7 @@
   --warn:#e8b04a; --alert:#ff4d3d; --ok:#9fd8a0;
   --radius:0px;
   --font:"JetBrains Mono","Courier New",Courier,ui-monospace,monospace;
+  color-scheme:dark;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}

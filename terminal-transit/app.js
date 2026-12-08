@@ -883,16 +883,28 @@
   else {
     selectStation({ id: initial.id, name: initial.name });
   }
-  // Themes: Obsidian (default, pure black), CFF / SBB (light), CarPostal (yellow) and BLS (slate, green); saved per browser.
-  const THEMES = { light: "#ffffff", dark: "#000000", carpostal: "#ffcc00", bls: "#0f161d" };
+  // Themes: Obsidian (default, always pure black whatever the system), CFF / SBB, CarPostal and BLS; saved per browser.
+  // The transport themes follow the system light/dark setting (prefers-color-scheme).
+  const THEMES = { dark: null, light: ["light", "cff-dark"], carpostal: ["carpostal", "carpostal-dark"], bls: ["bls-light", "bls"] };
+  const THEME_COLOR = { light: "#ffffff", "cff-dark": "#121212", carpostal: "#ffcc00", "carpostal-dark": "#161512", bls: "#0f161d", "bls-light": "#f3f5f1" };
+  const sysDark = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
   const themeBtns = [...document.querySelectorAll("[data-theme-set]")];
+  let themePref = "dark";
+  try { const s = localStorage.getItem("tt-theme"); if (s in THEMES) themePref = s; } catch { /* private mode */ }
   function applyTheme(t) {
-    if (!THEMES[t]) t = "dark";
-    if (t === "dark") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = THEMES[t];
+    if (!(t in THEMES)) t = "dark";
+    themePref = t;
+    const v = THEMES[t] ? THEMES[t][sysDark && sysDark.matches ? 1 : 0] : null;
+    if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = v ? THEME_COLOR[v] : "#000000";
     themeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)));
   }
-  applyTheme(document.documentElement.dataset.theme);
+  applyTheme(themePref);
+  if (sysDark) sysDark.addEventListener("change", () => {
+    if (themePref === "dark") return;
+    applyTheme(themePref);
+    document.dispatchEvent(new CustomEvent("tt:theme", { detail: themePref }));
+  });
   themeBtns.forEach((b) => b.addEventListener("click", () => {
     const t = b.dataset.themeSet;
     try { localStorage.setItem("tt-theme", t); } catch { /* private mode */ }

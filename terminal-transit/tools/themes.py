@@ -3,7 +3,7 @@
 Every rule in style.css that uses a literal colour gets a twin under
 html[data-theme="<name>"]: neutral greys are inverted onto the theme's scale and
 accent colours re-mapped for contrast. Hand-tuned overrides are appended.
-Run: python3 tools/themes.py   (writes theme-light.css, theme-carpostal.css and theme-bls.css)
+Run: python3 tools/themes.py   (writes theme-<name>.css for every entry in THEMES)
 """
 import re, sys, pathlib
 
@@ -21,6 +21,16 @@ THEMES = {
     # BLS: dark slate scale (not inverted), BLS green #82BC00 accents; shadows stay dark.
     "bls": {"accent": {"amber": (232, 176, 74), "red": (255, 94, 80), "green": (130, 188, 0)},
             "lo": (233, 238, 228), "hi": (15, 22, 29), "shadow": 1.0},
+    # System dark / light variants (chosen by app.js from prefers-color-scheme).
+    # CFF / SBB at night: graphite scale, SBB red #EB0000.
+    "cff-dark": {"accent": {"amber": (240, 166, 58), "red": (255, 92, 84), "green": (88, 196, 112)},
+                 "lo": (236, 236, 236), "hi": (18, 18, 18), "shadow": 1.0},
+    # CarPostal at night: warm graphite scale, PostBus yellow #FFCC00.
+    "carpostal-dark": {"accent": {"amber": (255, 170, 51), "red": (255, 96, 80), "green": (104, 200, 112)},
+                       "lo": (242, 237, 224), "hi": (22, 21, 18), "shadow": 1.0},
+    # BLS by day: white and light slate, slate type, BLS green #82BC00.
+    "bls-light": {"accent": {"amber": (154, 88, 0), "red": (200, 16, 46), "green": (61, 122, 0)},
+                  "lo": (15, 22, 29), "hi": (255, 255, 255)},
 }
 T = THEMES["light"]
 
@@ -142,6 +152,58 @@ html[data-theme="bls"] .board,html[data-theme="bls"] .sheet,html[data-theme="bls
 html[data-theme="bls"] .row .line .mi,html[data-theme="bls"] .sheettitle .mi{background:#1c2733;border-color:#3a4856}
 html[data-theme="bls"] input:focus-visible,html[data-theme="bls"] button:focus-visible{outline-color:#82bc00}
 html[data-theme="bls"] .leaflet-control-attribution{background:rgba(15,22,29,.85)!important}
+""", "cff-dark": """
+/* Hand-tuned CFF / SBB night details: graphite ground, light type, SBB red #EB0000 */
+:root[data-theme="cff-dark"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#121212;--surface:#1a1a1a;--surface-2:#242424;--text:#ececec;--text-muted:#a3a3a3;--dim:#5e5e5e;--border:#2e2e2e;--border-hi:#6b6b6b;--accent:#eb0000;--accent-fg:#ffffff;--warn:#f0a63a;--alert:#ff5c54;--ok:#58c470;--map-route:#d6d6d6;--map-sel:#eb0000;--map-bg:#121212;--map-past:#5e5e5e;--map-pastfill:#1d1d1d;color-scheme:dark}
+html[data-theme="cff-dark"] .cursor,html[data-theme="cff-dark"] .prompt{color:#ff3b30}
+html[data-theme="cff-dark"] .top{border-bottom:2px solid #eb0000}
+html[data-theme="cff-dark"] .board,html[data-theme="cff-dark"] .sheet,html[data-theme="cff-dark"] .bsheet,html[data-theme="cff-dark"] .mappanel{background:#171717}
+html[data-theme="cff-dark"] .row:hover{background:#202020}
+html[data-theme="cff-dark"] .row .line .mi,html[data-theme="cff-dark"] .sheettitle .mi{background:#242424;border-color:#3d3d3d}
+html[data-theme="cff-dark"] .themesel button[aria-pressed="true"]{background:#eb0000;color:#ffffff}
+html[data-theme="cff-dark"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #eb0000}
+html[data-theme="cff-dark"] .lines button[aria-pressed="true"],html[data-theme="cff-dark"] #tNow[aria-pressed="true"]{border-color:#eb0000}
+html[data-theme="cff-dark"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="cff-dark"] .tl li.mine{background:#2a1414}
+html[data-theme="cff-dark"] .tl li.mine .d{background:#eb0000;border-color:#eb0000;box-shadow:0 0 0 4px rgba(235,0,0,.25)}
+html[data-theme="cff-dark"] input:focus-visible,html[data-theme="cff-dark"] button:focus-visible{outline-color:#eb0000}
+html[data-theme="cff-dark"] .leaflet-control-attribution{background:rgba(18,18,18,.85)!important}
+""", "carpostal-dark": """
+/* Hand-tuned CarPostal night details: warm graphite ground, light type, PostBus yellow #FFCC00 */
+:root[data-theme="carpostal-dark"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#161512;--surface:#1d1c18;--surface-2:#27251f;--text:#f2ede0;--text-muted:#b3ab95;--dim:#645e4f;--border:#332f26;--border-hi:#7a7260;--accent:#ffcc00;--accent-fg:#1f1f1f;--warn:#ffaa33;--alert:#ff6050;--ok:#68c870;--map-route:#e6dfcc;--map-sel:#ffcc00;--map-bg:#161512;--map-past:#645e4f;--map-pastfill:#201e19;color-scheme:dark}
+:root[data-theme="carpostal-dark"] .tt-dark{filter:invert(1) hue-rotate(180deg) grayscale(1) brightness(.78) contrast(1.12) sepia(.25)}
+html[data-theme="carpostal-dark"] .cursor,html[data-theme="carpostal-dark"] .prompt{color:#ffcc00}
+html[data-theme="carpostal-dark"] .top{border-bottom:3px solid #ffcc00}
+html[data-theme="carpostal-dark"] .board,html[data-theme="carpostal-dark"] .sheet,html[data-theme="carpostal-dark"] .bsheet,html[data-theme="carpostal-dark"] .mappanel{background:#1b1a16}
+html[data-theme="carpostal-dark"] .row:hover{background:#24221c}
+html[data-theme="carpostal-dark"] .row .line .mi,html[data-theme="carpostal-dark"] .sheettitle .mi{background:#27251f;border-color:#4a4436}
+html[data-theme="carpostal-dark"] .themesel button[aria-pressed="true"]{background:#ffcc00;color:#1f1f1f}
+html[data-theme="carpostal-dark"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #ffcc00}
+html[data-theme="carpostal-dark"] .lines button[aria-pressed="true"],html[data-theme="carpostal-dark"] #tNow[aria-pressed="true"]{border-color:#ffcc00}
+html[data-theme="carpostal-dark"] .lmk-bus{background:#ffcc00;color:#222;border-color:#222;box-shadow:0 0 0 2px #ffcc00,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="carpostal-dark"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="carpostal-dark"] .tl li.mine{background:#2b2615}
+html[data-theme="carpostal-dark"] .tl li.mine .d{background:#ffcc00;border-color:#ffcc00;box-shadow:0 0 0 4px rgba(255,204,0,.2)}
+html[data-theme="carpostal-dark"] input:focus-visible,html[data-theme="carpostal-dark"] button:focus-visible{outline-color:#ffcc00}
+html[data-theme="carpostal-dark"] .leaflet-control-attribution{background:rgba(22,21,18,.85)!important}
+""", "bls-light": """
+/* Hand-tuned BLS day details: white ground, slate type, BLS green #82BC00 accents */
+:root[data-theme="bls-light"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;--bg:#f3f5f1;--surface:#ffffff;--surface-2:#eef1ea;--text:#0f161d;--text-muted:#56626b;--dim:#8f9aa2;--border:#d8ded3;--border-hi:#0f161d;--accent:#82bc00;--accent-fg:#0f161d;--warn:#9a5800;--alert:#c8102e;--ok:#3d7a00;--map-route:#2b343c;--map-sel:#6a9e00;--map-bg:#ffffff;--map-past:#b6bdb3;--map-pastfill:#eef1ea;color-scheme:light}
+:root[data-theme="bls-light"] .tt-dark{filter:grayscale(.4) contrast(.95) brightness(1.02)}
+html[data-theme="bls-light"] .cursor,html[data-theme="bls-light"] .prompt{color:#4f7d00}
+html[data-theme="bls-light"] .top{border-bottom:3px solid #82bc00}
+html[data-theme="bls-light"] .board,html[data-theme="bls-light"] .sheet,html[data-theme="bls-light"] .bsheet,html[data-theme="bls-light"] .mappanel{background:#ffffff}
+html[data-theme="bls-light"] .row:hover{background:#f7f9f4}
+html[data-theme="bls-light"] .row .line .mi,html[data-theme="bls-light"] .sheettitle .mi{background:#ffffff}
+html[data-theme="bls-light"] .themesel button[aria-pressed="true"],html[data-theme="bls-light"] .seg button[aria-pressed="true"]{background:#82bc00;color:#0f161d}
+html[data-theme="bls-light"] .seg button[aria-pressed="true"]{box-shadow:none}
+html[data-theme="bls-light"] .lines button[aria-pressed="true"],html[data-theme="bls-light"] #tNow[aria-pressed="true"]{border-color:#82bc00}
+html[data-theme="bls-light"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.25)}
+html[data-theme="bls-light"] .tl li.mine{background:#f1f8e2}
+html[data-theme="bls-light"] .tl li.mine .d{background:#82bc00;border-color:#82bc00;box-shadow:0 0 0 4px rgba(130,188,0,.2)}
+html[data-theme="bls-light"] input:focus-visible,html[data-theme="bls-light"] button:focus-visible{outline-color:#4f7d00}
+html[data-theme="bls-light"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.14)}
+html[data-theme="bls-light"] .leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
 """}
 
 POLISH = """
@@ -152,7 +214,10 @@ html[data-theme="{n}"] .modes button[aria-pressed="true"],html[data-theme="{n}"]
 """
 PANEL = {"light": "0 1px 2px rgba(0,0,0,.06),0 4px 16px -8px rgba(0,0,0,.12)",
          "carpostal": "0 1px 2px rgba(60,45,0,.12),0 6px 18px -10px rgba(60,45,0,.35)",
-         "bls": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)"}
+         "bls": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)",
+         "cff-dark": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)",
+         "carpostal-dark": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)",
+         "bls-light": "0 1px 2px rgba(0,0,0,.06),0 4px 16px -8px rgba(0,0,0,.12)"}
 
 for NAME, T in THEMES.items():
     out = pathlib.Path(__file__).resolve().parent.parent.joinpath(f"theme-{NAME}.css")
