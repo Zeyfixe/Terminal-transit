@@ -2,6 +2,8 @@
 
 Surgical Swiss public transport dashboard. 100% client-side static app (HTML/CSS/JS, no build, no backend). `api.js` calls the public CORS APIs directly from the browser: transport.opendata.ch (timetable), OSRM (road/foot geometry) and BRouter (rail geometry). It keeps a 15 s board cache in memory (stale data served for up to 15 min if the API fails) and caches route shapes in localStorage for 7 days.
 
+On a first visit (no station in the URL `#<id>` and none picked before) the board opens at the stop nearest to the visitor: browser geolocation if allowed (8 s), otherwise the approximate city from the IP address (get.geojs.io, then ipwho.is). The header shows `AUTOUR DE MOI · <CITY> · <distance>` or `POSITION APPROX. (IP) · <CITY> · <distance>`. If both fail, or the position is more than 30 km from any Swiss stop, it falls back to Bern and says so. Stations picked from the search are remembered per browser (`tt.pick`); located stations are not.
+
 Each board merges the train station with its bus/tram stops (presets are hard-wired; searched stations auto-include `<Name>, gare…` stops within 350 m), so trains, CarPostal, TUG and TPN buses appear together. Filter with TOUS / TRAINS / BUS / TRAMS · MÉTRO / BATEAUX (keys A/T/B/M/L); the LIGNES strip lists every line on the merged board with its next departure and filters to one line on click. The Gland preset also includes Gland, Mont Blanc sud (8594161), the main Gland stop of TPN 811.
 
 All upstream stationboard and connections requests explicitly enable every mode (`transportations[]=train,bus,tramway,ship,cableway`); nothing is filtered by operator or line (CFF/SBB, Léman Express L1–L7, TPG, TL, TPN, TUG, CarPostal, CGN…).

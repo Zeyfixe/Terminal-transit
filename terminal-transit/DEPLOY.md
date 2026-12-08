@@ -16,6 +16,7 @@ Upload these files unchanged to any static host (Poke site, Netlify, Vercel stat
 | Bus/tram road geometry | https://router.project-osrm.org (public OSRM demo) |
 | Walking geometry | https://routing.openstreetmap.de/routed-foot |
 | Rail geometry | https://brouter.de (profile `rail`) |
+| Approximate city from the IP address (first visit, when geolocation is unavailable) | https://get.geojs.io, https://ipwho.is |
 | Map tiles | https://tile.openstreetmap.org |
 | Font | Google Fonts (JetBrains Mono); falls back to system monospace |
 

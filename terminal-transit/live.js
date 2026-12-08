@@ -516,7 +516,7 @@
       maxZoom: 19, className: "tt-dark",
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
     }).addTo(map);
-    map.setView([46.42, 6.27], 12);
+    map.fitBounds(CH);
     gRoutes = L.layerGroup().addTo(map); gStops = L.layerGroup().addTo(map); gHome = L.layerGroup().addTo(map); gVeh = L.layerGroup().addTo(map);
     map.on("click", () => { if (sel) choose(null); });
     // While the map animates, leave markers alone (Leaflet moves them); reconcile once it stops.
@@ -533,7 +533,7 @@
   // Centre on the selected station the first time and whenever it changes.
   function center() {
     const st = (TT.state.stops || []).find((x) => x.coordinate && x.coordinate.x != null);
-    if (!st || fitted === TT.state.station.id) return false;
+    if (!st || !TT.state.station || fitted === TT.state.station.id) return false;
     fitted = TT.state.station.id;
     sel = null;
     map.setView([st.coordinate.x, st.coordinate.y], wide() ? 13 : 13.5, { animate: false });
@@ -557,7 +557,7 @@
   document.addEventListener("tt:view", (e) => (e.detail === "map" ? activate() : deactivate()));
   document.addEventListener("tt:board", () => {
     if (el.view.hidden) return;
-    if (fitted !== TT.state.station.id) return activate();
+    if (TT.state.station && fitted !== TT.state.station.id) return activate();
   });
   window.TTLive = { get map() { return map; } };
   if (document.body.dataset.view === "map") activate();

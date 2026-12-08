@@ -400,7 +400,7 @@
         state.station.name = first.name;
         el.name.textContent = first.name;
         document.title = `${first.name} — Terminal Transit`;
-        try { localStorage.setItem("tt.station", JSON.stringify(state.station)); } catch {}
+        if (!state.station.auto) try { localStorage.setItem("tt.pick", JSON.stringify({ id: state.station.id, name: first.name })); } catch {}
       }
       state.deps = normalize(data.stationboard).sort((a, b) => a.expected - b.expected);
       const moved = [];
@@ -442,10 +442,11 @@
     state.stops = [];
     state.error = null;
     el.name.textContent = st.name;
-    el.label.textContent = st.geo ? `AUTOUR DE MOI · ${st.geo.distance} M` : "STATION";
+    el.label.textContent = st.geo ? geoLabel(st.geo) : "STATION";
     el.geo.classList.toggle("on", !!st.geo);
     document.title = `${st.name} — Terminal Transit`;
-    try { localStorage.setItem("tt.station", JSON.stringify({ id: st.id, name: st.name })); } catch {}
+    // Only explicit picks are remembered; located stations are re-located on the next visit.
+    if (!st.auto) try { localStorage.setItem("tt.pick", JSON.stringify({ id: st.id, name: st.name })); } catch {}
     history.replaceState(null, "", `#${st.id}`);
     renderRows();
     load();
@@ -472,6 +473,10 @@
       navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
     });
   }
+
+  const geoLabel = (g) => [g.ip ? "POSITION APPROX. (IP)" : "AUTOUR DE MOI", g.city && g.city.toUpperCase(),
+    !g.ip && (g.distance >= 1000 ? `${(g.distance / 1000).toFixed(1)} KM` : `${g.distance} M`)].filter(Boolean).join(" · ");
+  const cityOf = (name) => String(name || "").split(",")[0].trim();
 
   async function nearbyStations(lat, lon) {
     const ok = (list) => (list || []).filter((s) => s.id).sort((a, b) => (a.distance ?? 1e9) - (b.distance ?? 1e9));
@@ -521,13 +526,61 @@
       }
       const dist = Math.round(near.distance ?? 0);
       notify(`ARRÊT LE PLUS PROCHE : ${near.name.toUpperCase()} · ${dist} M`, "", 6000);
-      selectStation({ id: near.id, name: near.name, geo: { distance: dist } });
+      selectStation({ id: near.id, name: near.name, auto: true, geo: { distance: dist, city: cityOf(near.name) } });
     } finally {
       geoBusy = false;
       el.geo.removeAttribute("aria-busy");
     }
   }
   el.geo.addEventListener("click", locateMe);
+
+  // First visit: browser position if allowed, else approximate city from the IP address.
+  const IP_GEO = [
+    ["https://get.geojs.io/v1/ip/geo.json", (j) => ({ lat: +j.latitude, lon: +j.longitude, city: j.city })],
+    ["https://ipwho.is/", (j) => (j.success === false ? null : { lat: +j.latitude, lon: +j.longitude, city: j.city })],
+  ];
+  async function ipPosition() {
+    for (const [url, read] of IP_GEO) {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) continue;
+        const g = read(await res.json());
+        if (g && Number.isFinite(g.lat) && Number.isFinite(g.lon)) return g;
+      } catch { /* next provider */ }
+    }
+    return null;
+  }
+  const FALLBACK_STATION = { id: "8507000", name: "Bern" };
+  async function autoLocate() {
+    state.station = { id: "", name: "…", auto: true };
+    el.name.textContent = "LOCALISATION…";
+    el.label.textContent = "POSITION";
+    const ipP = ipPosition();
+    let fix = null;
+    if ("geolocation" in navigator && window.isSecureContext) {
+      try {
+        // An unanswered permission prompt never times out on its own.
+        const pos = await Promise.race([getPosition(), new Promise((_, no) => setTimeout(no, 8000))]);
+        fix = { lat: pos.coords.latitude, lon: pos.coords.longitude, ip: false };
+      } catch { /* denied, unavailable or no answer */ }
+    }
+    if (!fix) { const g = await ipP; if (g) fix = { ...g, ip: true }; }
+    if (fix) {
+      try {
+        const near = (await nearbyStations(fix.lat, fix.lon))[0];
+        if (near && near.distance != null && near.distance < 30000) {
+          const dist = Math.round(near.distance);
+          const city = (fix.ip && fix.city) || cityOf(near.name);
+          selectStation({ id: near.id, name: near.name, auto: true, geo: { distance: dist, city, ip: fix.ip } });
+          if (fix.ip) notify(`POSITION APPROXIMATIVE (ADRESSE IP) : ${city.toUpperCase()} — AUTOUR DE MOI DONNE LA POSITION EXACTE.`, "", 9000);
+          return;
+        }
+      } catch { /* fall through to the default station */ }
+    }
+    selectStation({ ...FALLBACK_STATION, auto: true });
+    notify(fix ? "POSITION HORS DU RÉSEAU SUISSE — GARE PAR DÉFAUT : BERN. UTILISEZ LA RECHERCHE."
+      : "POSITION INCONNUE — GARE PAR DÉFAUT : BERN. UTILISEZ LA RECHERCHE OU AUTOUR DE MOI.", "warn", 10000);
+  }
 
   // Search
   let searchCtrl = null, searchTimer = null, results = [], active = -1;
@@ -818,12 +871,14 @@
   let initial = null;
   const hash = location.hash.slice(1);
   if (/^\d+$/.test(hash)) initial = PRESETS.find((p) => p.id === hash) || { id: hash, name: "…" };
-  if (!initial) { try { initial = JSON.parse(localStorage.getItem("tt.station")); } catch {} }
-  if (!initial || !initial.id || !/^\d+$/.test(initial.id)) initial = PRESETS[0];
-  const preset = PRESETS.find((p) => p.id === initial.id);
+  if (!initial) { try { initial = JSON.parse(localStorage.getItem("tt.pick")); } catch {} }
   try { const m = localStorage.getItem("tt.mode"); if (MODES.some((x) => x.key === m)) state.mode = m; } catch {}
   renderStatus();
-  selectStation(preset ? { id: preset.id, ids: preset.ids, name: preset.name } : { id: initial.id, name: initial.name });
+  if (!initial || !initial.id || !/^\d+$/.test(initial.id)) autoLocate();
+  else {
+    const preset = PRESETS.find((p) => p.id === initial.id);
+    selectStation(preset ? { id: preset.id, ids: preset.ids, name: preset.name } : { id: initial.id, name: initial.name });
+  }
   // Themes: Obsidian (default, pure black), CFF / SBB (light) and CarPostal (yellow); saved per browser.
   const THEMES = { light: "#ffffff", dark: "#000000", carpostal: "#ffcc00" };
   const themeBtns = [...document.querySelectorAll("[data-theme-set]")];
