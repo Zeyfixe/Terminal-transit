@@ -912,6 +912,8 @@
     document.dispatchEvent(new CustomEvent("tt:theme", { detail: t }));
   }));
 
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
   window.TT = { opStyle, opColor, occTag, infoHtml, getInfo, infoCached, esc, badge, ICONS, fmtTime, parseIso, countdown, notify, getPosition, nearbyStations, GEO_ERRORS, STATION_GROUPS, OPERATORS,
     state, pending, lineKey, openSheet, vehicle, MODE_LABEL, connOf, tripQ, vehicleAt, expT, normalize };
 })();

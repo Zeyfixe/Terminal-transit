@@ -692,3 +692,10 @@ body.noscroll{overflow:hidden}
 .themesel button:hover,.themesel button:focus-visible{color:var(--text)}
 .themesel button[aria-pressed="true"]{background:var(--text);color:var(--bg);font-weight:600}
 .livewrap,.mapstage{isolation:isolate}
+
+/* Home Screen app (standalone, translucent status bar): keep content clear of the notch and home bar,
+   and give the white status-bar text a black band to sit on in every theme. */
+@media (display-mode: standalone){
+  .shell{padding-top:calc(env(safe-area-inset-top) + 18px);padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));padding-bottom:calc(env(safe-area-inset-bottom) + 24px)}
+  body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top);background:black;z-index:10000;pointer-events:none}
+}
