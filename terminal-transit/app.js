@@ -6,13 +6,13 @@
   const MAX_ROWS = 40;
   const TZ = "Europe/Zurich";
 
-  // Train station + the bus/tram stops serving it, merged into one board.
-  const PRESETS = [
-    { key: "1", label: "GLAND", id: "8501031", ids: ["8501031", "8570030", "8581935", "8594161"], name: "Gland (Gare)" },
-    { key: "2", label: "EIKENØTT", id: "8581927", ids: ["8581927", "8583432"], name: "Gland Eikenøtt" },
-    { key: "3", label: "NYON", id: "8501030", ids: ["8501030", "8570000", "8501227"], name: "Nyon" },
-    { key: "4", label: "GENÈVE", id: "8501008", ids: ["8501008", "8587057"], name: "Genève Cornavin" },
-    { key: "5", label: "LAUSANNE", id: "8501120", ids: ["8501120", "8592050"], name: "Lausanne" },
+  // Stop groups merged into one board when one of these stations is opened (not a default station).
+  const STATION_GROUPS = [
+    { id: "8501031", ids: ["8501031", "8570030", "8581935", "8594161"], name: "Gland (Gare)" },
+    { id: "8581927", ids: ["8581927", "8583432"], name: "Gland Eikenøtt" },
+    { id: "8501030", ids: ["8501030", "8570000", "8501227"], name: "Nyon" },
+    { id: "8501008", ids: ["8501008", "8587057"], name: "Genève Cornavin" },
+    { id: "8501120", ids: ["8501120", "8592050"], name: "Lausanne" },
   ];
   const MODES = [
     { key: "all", label: "TOUS", hot: "a" },
@@ -434,6 +434,8 @@
   }
 
   function selectStation(st) {
+    const group = !st.ids && STATION_GROUPS.find((g) => g.id === st.id);
+    if (group) st = { ...st, ids: group.ids };
     state.station = st;
     pfSeen = new Map();
     state.deps = [];
@@ -447,7 +449,7 @@
     document.title = `${st.name} — Terminal Transit`;
     // Only explicit picks are remembered; located stations are re-located on the next visit.
     if (!st.auto) try { localStorage.setItem("tt.pick", JSON.stringify({ id: st.id, name: st.name })); } catch {}
-    history.replaceState(null, "", `#${st.id}`);
+    history.replaceState(null, "", st.auto ? location.pathname + location.search : `#${st.id}`);
     renderRows();
     load();
   }
@@ -870,14 +872,16 @@
   // Init
   let initial = null;
   const hash = location.hash.slice(1);
-  if (/^\d+$/.test(hash)) initial = PRESETS.find((p) => p.id === hash) || { id: hash, name: "…" };
-  if (!initial) { try { initial = JSON.parse(localStorage.getItem("tt.pick")); } catch {} }
+  // Earlier builds wrote the old Gland default (#8501031) into every URL; it is not an explicit pick.
+  let picked = null;
+  try { picked = localStorage.getItem("tt.pick"); } catch {}
+  if (/^\d+$/.test(hash) && !(hash === "8501031" && !picked)) initial = STATION_GROUPS.find((p) => p.id === hash) || { id: hash, name: "…" };
+  if (!initial) { try { initial = JSON.parse(picked); } catch {} }
   try { const m = localStorage.getItem("tt.mode"); if (MODES.some((x) => x.key === m)) state.mode = m; } catch {}
   renderStatus();
   if (!initial || !initial.id || !/^\d+$/.test(initial.id)) autoLocate();
   else {
-    const preset = PRESETS.find((p) => p.id === initial.id);
-    selectStation(preset ? { id: preset.id, ids: preset.ids, name: preset.name } : { id: initial.id, name: initial.name });
+    selectStation({ id: initial.id, name: initial.name });
   }
   // Themes: Obsidian (default, pure black), CFF / SBB (light) and CarPostal (yellow); saved per browser.
   const THEMES = { light: "#ffffff", dark: "#000000", carpostal: "#ffcc00" };
@@ -896,6 +900,6 @@
     document.dispatchEvent(new CustomEvent("tt:theme", { detail: t }));
   }));
 
-  window.TT = { opStyle, opColor, occTag, infoHtml, getInfo, infoCached, esc, badge, ICONS, fmtTime, parseIso, countdown, notify, getPosition, nearbyStations, GEO_ERRORS, PRESETS, OPERATORS,
+  window.TT = { opStyle, opColor, occTag, infoHtml, getInfo, infoCached, esc, badge, ICONS, fmtTime, parseIso, countdown, notify, getPosition, nearbyStations, GEO_ERRORS, STATION_GROUPS, OPERATORS,
     state, pending, lineKey, openSheet, vehicle, MODE_LABEL, connOf, tripQ, vehicleAt, expT, normalize };
 })();
