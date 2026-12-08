@@ -81,7 +81,7 @@ html[data-theme="bls"] .tl li.past::before{border-left-color:#3f4549}
 html[data-theme="bls"] .tl li.past .d{border-color:#4d5355;background:#20272d}
 html[data-theme="bls"] .tl li.veh-here::before{background:linear-gradient(#3f4549 0 50%,var(--text) 50% 100%)}
 html[data-theme="bls"] .tl li.veh-here .n{color:#0f161d}
-:root[data-theme="bls"]{--font:"Helvetica Neue",Helvetica,Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+:root[data-theme="bls"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif}
 /* Hand-tuned BLS details: slate ground, light type, BLS green #82BC00 accents */
 :root[data-theme="bls"]{--bg:#0f161d;--surface:#151e27;--surface-2:#1c2733;--text:#e9eee4;--text-muted:#96a2aa;--dim:#4f5c66;--border:#283440;--border-hi:#5b6b78;--accent:#82bc00;--accent-fg:#0f161d;--ok:#82bc00;--map-route:#c9d2cc;--map-sel:#82bc00;--map-bg:#0f161d;--map-past:#4f5c66;--map-pastfill:#18222c;color-scheme:dark}
 :root[data-theme="bls"] .tt-dark{filter:invert(1) hue-rotate(180deg) grayscale(1) brightness(.8) contrast(1.1) sepia(.35) hue-rotate(170deg) saturate(1.3)}

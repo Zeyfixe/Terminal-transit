@@ -81,7 +81,7 @@ html[data-theme="cff-dark"] .tl li.past::before{border-left-color:#424242}
 html[data-theme="cff-dark"] .tl li.past .d{border-color:#505050;background:#232323}
 html[data-theme="cff-dark"] .tl li.veh-here::before{background:linear-gradient(#424242 0 50%,var(--text) 50% 100%)}
 html[data-theme="cff-dark"] .tl li.veh-here .n{color:#121212}
-:root[data-theme="cff-dark"]{--font:"Helvetica Neue",Helvetica,Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+:root[data-theme="cff-dark"]{--font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif}
 /* Hand-tuned CFF / SBB night details: graphite ground, light type, SBB red #EB0000 */
 :root[data-theme="cff-dark"]{--bg:#121212;--surface:#1a1a1a;--surface-2:#242424;--text:#ececec;--text-muted:#a3a3a3;--dim:#5e5e5e;--border:#2e2e2e;--border-hi:#6b6b6b;--accent:#eb0000;--accent-fg:#ffffff;--warn:#f0a63a;--alert:#ff5c54;--ok:#58c470;--map-route:#d6d6d6;--map-sel:#eb0000;--map-bg:#121212;--map-past:#5e5e5e;--map-pastfill:#1d1d1d;color-scheme:dark}
 html[data-theme="cff-dark"] .cursor,html[data-theme="cff-dark"] .prompt{color:#ff3b30}

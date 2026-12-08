@@ -207,7 +207,7 @@ html[data-theme="bls-light"] .leaflet-control-attribution{background:rgba(255,25
 """}
 
 # Transport themes use a Swiss transit sans-serif; Obsidian keeps the monospace stack from style.css.
-SANS = '"Helvetica Neue",Helvetica,Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif'
+SANS = '"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif'
 FONT = ':root[data-theme="{n}"]{{--font:{sans}}}\n'
 
 POLISH = """
