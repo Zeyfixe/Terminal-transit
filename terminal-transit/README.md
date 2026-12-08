@@ -1,0 +1,25 @@
+# Terminal Transit
+
+Surgical Swiss public transport dashboard. 100% client-side static app (HTML/CSS/JS, no build, no backend). `api.js` calls the public CORS APIs directly from the browser: transport.opendata.ch (timetable), OSRM (road/foot geometry) and BRouter (rail geometry). It keeps a 15 s board cache in memory (stale data served for up to 15 min if the API fails) and caches route shapes in localStorage for 7 days.
+
+Each board merges the train station with its bus/tram stops (presets are hard-wired; searched stations auto-include `<Name>, gare…` stops within 350 m), so trains, CarPostal, TUG and TPN buses appear together. Filter with TOUS / TRAINS / BUS / TRAMS · MÉTRO / BATEAUX (keys A/T/B/M/L); the LIGNES strip lists every line on the merged board with its next departure and filters to one line on click. The Gland preset also includes Gland, Mont Blanc sud (8594161), the main Gland stop of TPN 811.
+
+All upstream stationboard and connections requests explicitly enable every mode (`transportations[]=train,bus,tramway,ship,cableway`); nothing is filtered by operator or line (CFF/SBB, Léman Express L1–L7, TPG, TL, TPN, TUG, CarPostal, CGN…).
+
+## Itinéraire
+
+Press `I` (or the ITINÉRAIRE tab) for the journey planner: Départ/Arrivée with autocomplete, swap, and MA POSITION (nearest stop via geolocation) as Départ. Results come from `/v1/connections` (20 s cache, `api.js`), which merges an all-modes query with a bus/tram/boat-only query, because the default fastest-first ranking hides bus routes (e.g. Gland → Nyon by TPN 811); filter with TOUTES / AVEC TRAIN / BUS · TRAM · BATEAU and show departure/arrival, duration, correspondances, lines and voie; expand a row for each leg (line, direction, voie/quai, delay, platform change, walks, transfer times). Refreshes every 30 s. `D` returns to departures.
+
+Run: serve the folder with any static file server, e.g. `python3 -m http.server 8080`. See `DEPLOY.md`.
+
+Keys: `A/T/B` mode · `G` autour de moi (nearest stop via browser geolocation) · `/` search · `R` refresh. Auto-refresh every 30 s.
+
+Note: transport.opendata.ch has no stop named "Eikenøtt"; the preset merges the nearest stops, `Gland, Borgeaud` (8581927) and `Gland, Communet` (8583432).
+
+## TPN 811 at Gland, gare nord (estimated departures)
+
+In the open-data timetable most TPN 811 runs towards Nyon start at `Gland, Mont Blanc sud` (8594161), and the previous run ends at `Gland, gare nord` (8570030) at :23; only a few runs (e.g. 16:36, 05:36–08:36) are published from gare nord. Riders board these buses at gare nord, so `api.js` (`THROUGH_RUNS`) adds those runs to gare nord at the Mont Blanc sud time minus 5 min (the published Mont Blanc sud → gare nord running time), marked `~` / HEURE ESTIMÉE in both Départs and Itinéraire. Planner searches from a hub stop also query the other stops of the hub (`HUB_GROUPS`).
+
+## Route map
+
+Expanded journeys have VOIR LE TRAJET SUR LA CARTE: a Leaflet map (vendored in `vendor/leaflet`, OpenStreetMap tiles darkened with CSS) with straight lines between the stops of each leg. transport.opendata.ch has no vehicle positions, so the marker is either an animated preview or, during the trip, a position interpolated from timetable times plus reported delays — labelled as such, never as GPS.

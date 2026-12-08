@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<script>try{var t=localStorage.getItem("tt-theme");if(t==="light"||t==="carpostal")document.documentElement.dataset.theme=t}catch(e){}</script>
+<title>Terminal Transit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='16' fill='%23e8e4d8' text-anchor='middle'%3ETT%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://transport.opendata.ch">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme-light.css">
+<link rel="stylesheet" href="theme-carpostal.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <span class="prompt">&gt;</span> TERMINAL TRANSIT<span class="cursor">_</span>
+      <div class="sub">TRAIN · BUS · TRAM · BATEAU — DÉPARTS &amp; ITINÉRAIRES</div>
+    </div>
+    <div class="clock">
+      <div id="clock" class="time">--:--:--</div>
+      <div id="date" class="sub">—</div>
+    </div>
+  </header>
+
+  <nav class="views" id="views" aria-label="Vue">
+    <button type="button" data-view="board" aria-pressed="true"><span class="k">D</span>DÉPARTS</button>
+    <button type="button" data-view="trip" aria-pressed="false"><span class="k">I</span>ITINÉRAIRE</button>
+    <button type="button" data-view="map" aria-pressed="false"><span class="k">C</span>CARTE</button>
+  </nav>
+
+  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+  <main id="viewBoard" class="view">
+
+  <div class="search">
+    <label for="q" class="prompt">/</label>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="RECHERCHER UNE GARE OU UN ARRÊT…" aria-label="Rechercher une gare">
+    <kbd>/</kbd>
+    <button type="button" id="geo" class="geo" aria-label="Autour de moi : trouver l'arrêt le plus proche"><svg class="pin" aria-hidden="true" viewBox="0 0 24 24" width="13" height="13"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/></svg><span class="gl">AUTOUR DE MOI</span></button>
+    <ul id="results" class="results" role="listbox" hidden></ul>
+  </div>
+
+  <section class="station">
+    <div>
+      <div class="label" id="stationLabel">STATION</div>
+      <h1 id="stationName">—</h1>
+    </div>
+    <div class="status">
+      <div id="alerts" class="alerts"></div>
+      <div class="sync"><span id="dot" class="dot"></span><span id="syncText">SYNC…</span></div>
+      <div class="bar"><span id="bar"></span></div>
+    </div>
+  </section>
+
+  <div class="disrupt" id="disrupt" role="status" aria-live="polite" hidden></div>
+
+  <div class="lines" id="lines" aria-label="Lignes desservies" hidden></div>
+
+  <nav class="modes" id="modes" aria-label="Mode de transport"></nav>
+
+  <div class="board" role="table" aria-label="Départs">
+    <div class="row head" role="row">
+      <span role="columnheader">LIGNE</span>
+      <span role="columnheader">DESTINATION</span>
+      <span role="columnheader" class="r">HEURE</span>
+      <span role="columnheader" class="r">DÉPART</span>
+      <span role="columnheader" class="r">RETARD</span>
+      <span role="columnheader" class="r">VOIE</span>
+    </div>
+    <div id="rows"></div>
+  </div>
+  </main>
+
+  <main id="viewTrip" class="view" hidden>
+    <form id="tripForm" class="trip" autocomplete="off" novalidate>
+      <div class="tf">
+        <div class="field" data-field="from">
+          <label for="from">DÉPART</label>
+          <input id="from" type="text" spellcheck="false" placeholder="GARE, ARRÊT…" aria-label="Départ" aria-autocomplete="list">
+          <button type="button" id="fromGeo" class="geo-mini" aria-label="Utiliser ma position comme départ" title="Ma position"><svg class="pin" aria-hidden="true" viewBox="0 0 24 24" width="13" height="13"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/></svg><span class="gl">MA POSITION</span></button>
+          <ul class="results" role="listbox" hidden></ul>
+        </div>
+        <button type="button" id="swap" class="swap" aria-label="Inverser départ et arrivée" title="Inverser"><span>⇄</span></button>
+        <div class="field" data-field="to">
+          <label for="to">ARRIVÉE</label>
+          <input id="to" type="text" spellcheck="false" placeholder="GARE, ARRÊT…" aria-label="Arrivée" aria-autocomplete="list">
+          <ul class="results" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <div class="topts">
+        <div class="seg" id="timeMode" role="group" aria-label="Type d'horaire">
+          <button type="button" data-v="0" aria-pressed="true">PARTIR À</button>
+          <button type="button" data-v="1" aria-pressed="false">ARRIVER À</button>
+        </div>
+        <label class="dt"><span>DATE</span><input type="date" id="tDate" aria-label="Date"></label>
+        <label class="dt"><span>HEURE</span><input type="time" id="tTime" aria-label="Heure" step="60"></label>
+        <button type="button" id="tNow" class="ghost" aria-pressed="true">MAINTENANT</button>
+        <button type="submit" class="go">RECHERCHER <span aria-hidden="true">⏎</span></button>
+      </div>
+    </form>
+
+    <section class="station">
+      <div>
+        <div class="label" id="tripLabel">ITINÉRAIRE</div>
+        <h1 id="tripTitle">— → —</h1>
+      </div>
+      <div class="status">
+        <div id="tripAlerts" class="alerts clear"></div>
+        <div class="sync"><span id="tripDot" class="dot"></span><span id="tripSync">EN ATTENTE</span></div>
+      </div>
+    </section>
+
+    <nav class="modes" id="tripModes" aria-label="Type de connexion"></nav>
+    <div class="board trips" role="list" aria-label="Connexions">
+      <div class="trow head" aria-hidden="true">
+        <span>DÉPART</span><span>ARRIVÉE</span><span class="r">DURÉE</span><span class="r">CORRESP.</span><span>LIGNES</span><span class="r">VOIE</span><span></span>
+      </div>
+      <div id="tripRows"><div class="msg">SAISISSEZ UN DÉPART ET UNE ARRIVÉE</div></div>
+    </div>
+    <div class="tripfoot">
+      <button type="button" id="earlier" class="ghost" hidden>← PLUS TÔT</button>
+      <button type="button" id="later" class="ghost" hidden>PLUS TARD →</button>
+    </div>
+  </main>
+
+  <main id="viewMap" class="view" hidden>
+    <section class="station">
+      <div>
+        <div class="label">CARTE · TOUTES LES LIGNES DE LA ZONE AFFICHÉE · AUTOUR DE</div>
+        <h1 id="liveName">—</h1>
+      </div>
+      <div class="status">
+        <div class="sync"><span id="liveDot" class="dot"></span><span id="liveStat">EN ATTENTE</span></div>
+      </div>
+    </section>
+    <div class="livesrc" id="liveSrc">POSITIONS ESTIMÉES, PAS DE GPS · CALCULÉES DEPUIS L'HORAIRE ET LES RETARDS PUBLIÉS (TRANSPORT.OPENDATA.CH) · AUCUN FLUX PUBLIC DE POSITIONS GPS SANS CLÉ N'EST DISPONIBLE</div>
+    <div class="livewrap">
+      <div class="livecanvas" id="liveCanvas"><div class="mapmsg" id="liveMsg">CHARGEMENT DE LA CARTE…</div></div>
+      <aside class="livepanel bsheet" id="livePanel" aria-label="Lignes et arrêts"><button type="button" class="bs-grip" aria-label="Agrandir ou réduire le panneau" aria-expanded="false"><i></i></button><div class="bs-body" id="livePanelBody"></div></aside>
+    </div>
+    <div class="livefoot"><span class="maplegend"><i class="lg-route"></i>LIGNE <i class="lg-sel"></i>LIGNE SÉLECTIONNÉE <i class="lg-direct"></i>DIRECT (SANS GÉOMÉTRIE) <i class="lg-past"></i>DÉJÀ PARCOURU <i class="lg-stop"></i>ARRÊT</span><span class="mapnote" id="liveNote"></span><span class="maptiles">FOND © OPENSTREETMAP</span></div>
+  </main>
+
+  <footer class="foot">
+    <span>DATA: <a href="https://transport.opendata.ch" target="_blank" rel="noopener">TRANSPORT.OPENDATA.CH</a> · <a href="https://timetable.search.ch" target="_blank" rel="noopener">SEARCH.CH</a> (COMPOSITION, PERTURBATIONS) · AFFLUENCE: PRÉVISION CFF · REFRESH 30S · [D/I/C] VUE · [A/T/B/M/L] MODE · [G] AUTOUR DE MOI · [/] SEARCH · [R] REFRESH</span>
+    <a href="https://app.devin.ai/sessions/7b42981cf3b340dc89337de56fc4ccc6" target="_blank" rel="noopener">REQUEST CHANGES</a>
+    <div class="themesel" role="group" aria-label="Thème"><span class="tl-l">THÈME</span><button type="button" data-theme-set="light" aria-pressed="false">CFF / SBB</button><button type="button" data-theme-set="dark" aria-pressed="true">OBSIDIAN</button><button type="button" data-theme-set="carpostal" aria-pressed="false">CARPOSTAL</button></div>
+  </footer>
+</div>
+<div class="mapmodal sheet" id="tripSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="mappanel sheetpanel">
+    <header class="maphead">
+      <div><div class="eyebrow">APERÇU DU TRAJET</div><div class="maptitle sheettitle" id="sheetTitle">—</div><div class="sheetmeta" id="sheetMeta"></div><div class="sheetlive" id="sheetLive" hidden></div><div class="sheetinfo" id="sheetInfo" hidden></div></div>
+      <button type="button" class="mapclose" id="sheetClose" aria-label="Fermer l'aperçu">ESC ×</button>
+    </header>
+    <ol class="sstops" id="sheetStops"></ol>
+    <footer class="mapfoot sheetfoot">
+      <button type="button" class="go" id="sheetMap">VOIR SUR LA CARTE →</button>
+      <span class="mapnote" id="sheetNote"></span>
+    </footer>
+  </div>
+</div>
+<div class="mapmodal" id="mapModal" role="dialog" aria-modal="true" aria-labelledby="mapTitle" hidden>
+  <div class="mappanel">
+    <header class="maphead">
+      <div><div class="eyebrow">TRAJET</div><div class="maptitle" id="mapTitle">—</div></div>
+      <button type="button" class="mapclose" id="mapClose" aria-label="Fermer la carte">ESC ×</button>
+    </header>
+    <div class="mapstage">
+      <div class="mapcanvas" id="mapCanvas"><div class="mapmsg" id="mapMsg" hidden></div></div>
+      <section class="bsheet" id="mapSheet" aria-label="Ligne et arrêts">
+        <button type="button" class="bs-grip" aria-label="Agrandir ou réduire la liste des arrêts" aria-expanded="false"><i></i></button>
+        <div class="bs-body" id="mapSheetBody">
+          <div class="bs-peek">
+            <div class="bs-head" id="mapBadges"></div>
+            <div class="bs-status"><span class="maplive" id="mapMode">—</span></div>
+          </div>
+          <div class="bs-tools"><button type="button" class="mapplay" id="mapPlay" hidden>▶ APERÇU SIMULÉ</button></div>
+          <div class="mapsnote" id="mapStopsNote"></div>
+          <ol class="tl" id="mapStops"></ol>
+          <div class="bs-foot">
+            <span class="maplegend"><i class="lg-route"></i>LIGNE <i class="lg-walk"></i>MARCHE <i class="lg-direct"></i>DIRECT (SANS GÉOMÉTRIE) <i class="lg-past"></i>DÉJÀ PARCOURU</span>
+            <span class="mapnote" id="mapNote">—</span>
+            <span class="maptiles" id="mapTiles">FOND © OPENSTREETMAP</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+<script src="api.js"></script>
+<script src="app.js"></script>
+<script src="trip.js"></script>
+<script src="map.js"></script>
+<script src="live.js"></script>
+</body>
+</html>

@@ -1,0 +1,614 @@
+/* Terminal Transit — client-side data layer.
+   Implements the former /api/* endpoints in the browser against public CORS APIs:
+   transport.opendata.ch (timetable), router.project-osrm.org + routing.openstreetmap.de
+   (road/foot geometry) and brouter.de (rail geometry). */
+(() => {
+  "use strict";
+  const API = "https://transport.opendata.ch/v1";
+  const BOARD_TTL = 15, STALE_MAX = 900, SEARCH_TTL = 3600, LIMIT = 40, NEARBY_RADIUS_M = 350;
+  // Request every mode explicitly so no operator/line is ever filtered upstream.
+  const ALL_MODES = ["train", "bus", "tramway", "ship", "cableway"];
+  const LOCAL_MODES = ["bus", "tramway", "ship", "cableway"];
+  // Rail station + the bus stops around it (mirrors the presets in app.js).
+  const HUB_GROUPS = [
+    ["8501031", "8570030", "8581935", "8594161"], // Gland: gare, gare nord, gare sud, Mont Blanc sud (TPN 811)
+    ["8581927", "8583432"], // Gland Eikenøtt: Borgeaud, Communet
+    ["8501030", "8570000", "8501227"], // Nyon: gare, Nyon gare (bus), Nyon (lac)
+    ["8501008", "8587057"], // Genève Cornavin
+    ["8501120", "8592050"], // Lausanne
+  ];
+  const HUBS = {};
+  HUB_GROUPS.forEach((g) => g.forEach((i) => { HUBS[i] = g; }));
+  // Some TPN 811 runs towards Nyon physically start at Gland, gare nord, but the open-data
+  // timetable starts them at Gland, Mont Blanc sud. Departures from `stop` are estimated as
+  // the `via` departure minus `lead_s` and flagged as estimated.
+  const THROUGH_RUNS = [
+    { operator: "TPN", number: "811", stop: "8570030", stop_name: "Gland, gare nord",
+      stop_xy: { x: 46.420087, y: 6.268902 },
+      via: "8594161", via_name: "Gland, Mont Blanc sud", lead_s: 300 },
+  ];
+  const THROUGH_DEDUP_S = 480;
+
+  const FIELDS = [
+    "station/id", "station/name", "station/coordinate",
+    "stationboard/category", "stationboard/number", "stationboard/operator", "stationboard/to", "stationboard/capacity2nd",
+    "stationboard/stop/departureTimestamp", "stationboard/stop/delay",
+    "stationboard/stop/platform", "stationboard/stop/prognosis/platform",
+    "stationboard/stop/prognosis/departure", "stationboard/stop/prognosis/capacity2nd",
+    "stationboard/passList/station/id", "stationboard/passList/station/name", "stationboard/passList/station/coordinate",
+    "stationboard/passList/arrivalTimestamp", "stationboard/passList/departureTimestamp",
+    "stationboard/passList/delay", "stationboard/passList/platform",
+    "stationboard/passList/prognosis/arrival", "stationboard/passList/prognosis/departure",
+  ];
+  const CONN_FIELDS = [
+    "from/name", "from/coordinate", "to/name",
+    "connections/duration", "connections/transfers", "connections/products",
+    "connections/from/departureTimestamp", "connections/from/delay", "connections/from/platform", "connections/from/prognosis",
+    "connections/to/arrivalTimestamp", "connections/to/delay", "connections/to/platform", "connections/to/prognosis",
+    "connections/sections/walk",
+    "connections/sections/journey/category", "connections/sections/journey/number",
+    "connections/sections/journey/operator", "connections/sections/journey/to", "connections/sections/journey/capacity2nd",
+    "connections/sections/departure/station/id", "connections/sections/departure/station/name", "connections/sections/departure/station/coordinate",
+    "connections/sections/departure/departureTimestamp",
+    "connections/sections/departure/delay", "connections/sections/departure/platform",
+    "connections/sections/departure/prognosis",
+    "connections/sections/arrival/station/id", "connections/sections/arrival/station/name", "connections/sections/arrival/station/coordinate",
+    "connections/sections/arrival/arrivalTimestamp",
+    "connections/sections/journey/passList/station/name", "connections/sections/journey/passList/station/coordinate",
+    "connections/sections/journey/passList/arrivalTimestamp", "connections/sections/journey/passList/departureTimestamp",
+    "connections/sections/journey/passList/delay",
+    "connections/sections/arrival/delay", "connections/sections/arrival/platform",
+    "connections/sections/arrival/prognosis",
+  ];
+
+  const nowS = () => Date.now() / 1000;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const enc = (pairs) => { const p = new URLSearchParams(); pairs.forEach(([k, v]) => p.append(k, v)); return p.toString(); };
+  const modeQ = (modes) => modes.map((t) => ["transportations[]", t]);
+  const fieldQ = (fs) => fs.map((f) => ["fields[]", f]);
+
+  class HttpError extends Error {
+    constructor(status, msg) { super(msg); this.status = status; }
+  }
+
+  async function getJSON(url, timeout = 12000) {
+    let last;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeout);
+      try {
+        const r = await fetch(url, { signal: ctrl.signal });
+        const body = await r.json().catch(() => null);
+        if (r.ok && body) return body;
+        const msg = (body && body.errors && body.errors[0] && body.errors[0].message) || `HTTP ${r.status}`;
+        last = new HttpError(r.status, msg);
+        if (r.status < 500 && r.status !== 429) throw last;
+      } catch (e) {
+        if (e instanceof HttpError && e.status < 500 && e.status !== 429) throw e;
+        last = e.name === "AbortError" ? new Error("timeout") : e;
+      } finally {
+        clearTimeout(t);
+      }
+      await sleep(400 * (attempt + 1));
+    }
+    throw last;
+  }
+
+  // In-memory TTL cache with stale fallback; `persist` also keeps entries in localStorage.
+  const mem = new Map();
+  const inflight = new Map();
+  const LS = "tt.c:";
+  function cached(key, ttl, fn, persist = false) {
+    let hit = mem.get(key);
+    if (!hit && persist) {
+      try { const s = localStorage.getItem(LS + key); if (s) { hit = JSON.parse(s); mem.set(key, hit); } } catch {}
+    }
+    const now = nowS();
+    if (hit && now - hit.t < ttl) return Promise.resolve([hit.v, false]);
+    if (inflight.has(key)) return inflight.get(key);
+    const p = (async () => {
+      try {
+        const v = await fn();
+        const e = { t: nowS(), v };
+        mem.set(key, e);
+        if (persist) { try { localStorage.setItem(LS + key, JSON.stringify(e)); } catch {} }
+        return [v, false];
+      } catch (err) {
+        if (hit && now - hit.t < STALE_MAX) return [hit.v, true];
+        throw err;
+      } finally {
+        inflight.delete(key);
+      }
+    })();
+    inflight.set(key, p);
+    return p;
+  }
+  // purge expired persistent entries (shapes 7 d, companion stops 1 d)
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(LS)) continue;
+      const e = JSON.parse(localStorage.getItem(k) || "null");
+      if (!e || nowS() - e.t > 7 * 86400) localStorage.removeItem(k);
+    }
+  } catch {}
+
+  function dist(a, b) {
+    const r = Math.PI / 180;
+    const lat1 = a.x * r, lon1 = a.y * r, lat2 = b.x * r, lon2 = b.y * r;
+    const h = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(h));
+  }
+
+  // ---------- departures ----------
+  const fetchBoard = (sid) => cached(`board:${sid}`, BOARD_TTL,
+    () => getJSON(`${API}/stationboard?${enc([["id", sid], ["limit", String(LIMIT)], ...modeQ(ALL_MODES), ...fieldQ(FIELDS)])}`));
+
+  // The default board drops a departure as soon as its *scheduled* minute starts, even when it
+  // is delayed. A look-back board recovers runs whose real (prognosis/delay) departure is still ahead.
+  const LOOKBACK_S = 3600;
+  const fetchRecent = (sid) => cached(`recent:${sid}`, 30,
+    () => getJSON(`${API}/stationboard?${enc([["id", sid], ["datetime", zdt(nowS() - LOOKBACK_S)], ["limit", "80"], ...modeQ(ALL_MODES), ...fieldQ(FIELDS)])}`));
+  const expTs = (d) => {
+    const st = d.stop || {};
+    const p = st.prognosis && st.prognosis.departure ? Date.parse(String(st.prognosis.departure).replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) / 1000 : NaN;
+    if (p > 0) return p;
+    return (st.departureTimestamp || 0) + (typeof st.delay === "number" ? st.delay * 60 : 0);
+  };
+
+  // Bus/tram stops serving the same interchange, e.g. "Rolle" -> "Rolle, gare nord".
+  async function companionStops(station) {
+    const coord = station.coordinate || {};
+    if (coord.x == null) return [];
+    const base = station.name.split(",")[0].trim().toLowerCase();
+    const [val] = await cached(`nearby:${station.id}`, 86400, async () => {
+      const d = await getJSON(`${API}/locations?${enc([["x", coord.x], ["y", coord.y], ["type", "station"]])}`);
+      const out = [];
+      for (const s of d.stations || []) {
+        if (!s.id || s.id === station.id) continue;
+        const n = (s.name || "").toLowerCase();
+        if (!(n === base || (n.startsWith(base + ",") && n.includes("gare")))) continue;
+        if (s.coordinate && dist(coord, s.coordinate) <= NEARBY_RADIUS_M) out.push(s.id);
+      }
+      return out.slice(0, 3);
+    }, true);
+    return val;
+  }
+
+  const realFromStop = (list, ts) => list.some((t) => Math.abs(t - ts) <= THROUGH_DEDUP_S);
+  const depTs = (d) => (d.stop || {}).departureTimestamp || 0;
+
+  function applyThroughRunsBoard(stopIds, deps) {
+    let out = deps.slice();
+    for (const r of THROUGH_RUNS) {
+      if (!stopIds.has(r.stop) || !stopIds.has(r.via)) continue;
+      const real = deps.filter((d) => d.number === r.number && d.stopName === r.stop_name).map(depTs);
+      for (const d of deps) {
+        if (!(d.number === r.number && d.operator === r.operator && d.stopName === r.via_name && d.to !== r.stop_name)) continue;
+        const st = d.stop || {};
+        const ts = st.departureTimestamp || 0;
+        const est = ts - r.lead_s;
+        if (realFromStop(real, est)) continue;
+        const prog = Object.assign({}, st.prognosis || {});
+        delete prog.platform;
+        if (prog.departure && st.delay != null) prog.departure = null;
+        const nst = Object.assign({}, st, { departureTimestamp: est, platform: null, prognosis: prog });
+        const pl = (d.passList || []).filter((x) => (x.station || {}).name !== r.stop_name);
+        const nd = Object.assign({}, d, {
+          stop: nst, stopName: r.stop_name, estimated: { via: r.via_name, viaTs: ts },
+          passList: [{ station: { name: r.stop_name, coordinate: r.stop_xy }, arrivalTimestamp: null,
+            departureTimestamp: est, delay: nst.delay, platform: null, estimated: true }].concat(pl),
+        });
+        out = out.filter((x) => x !== d);
+        out.push(nd);
+      }
+    }
+    return out.sort((a, b) => depTs(a) - depTs(b));
+  }
+
+  async function board(ids, auto) {
+    const safe = (p) => p.then((v) => v, () => null);
+    let recent = ids.map((i) => safe(fetchRecent(i)));
+    let results = await Promise.all(ids.map((i) => safe(fetchBoard(i))));
+    const primary = results.find((r) => r && r[0]);
+    if (auto && primary && primary[0].station) {
+      let extra = [];
+      try { extra = (await companionStops(primary[0].station)).filter((i) => !ids.includes(i)); } catch {}
+      if (extra.length) {
+        ids = ids.concat(extra);
+        recent = recent.concat(extra.map((i) => safe(fetchRecent(i))));
+        results = results.concat(await Promise.all(extra.map((i) => safe(fetchBoard(i)))));
+      }
+    }
+    recent = await Promise.all(recent);
+    const now = nowS();
+    const stops = [], errors = [], seen = new Set();
+    let deps = [], stale = false;
+    ids.forEach((sid, n) => {
+      const res = results[n];
+      if (!res) { errors.push(sid); return; }
+      const [data, wasStale] = res;
+      stale = stale || wasStale;
+      const st = data.station || {};
+      stops.push({ id: st.id || sid, name: st.name || "", coordinate: st.coordinate });
+      const back = ((recent[n] && recent[n][0].stationboard) || []).filter((d) => expTs(d) >= now);
+      for (const d of (data.stationboard || []).concat(back)) {
+        const key = JSON.stringify([d.category, d.number, d.to, depTs(d)]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        deps.push(Object.assign({}, d, { stopName: st.name || "", stopId: st.id || sid }));
+      }
+    });
+    if (!stops.length) throw new Error("upstream unavailable");
+    deps = applyThroughRunsBoard(new Set(stops.map((s) => s.id)), deps);
+    return { stops, stationboard: deps, stale, errors, generated: Math.floor(nowS()) };
+  }
+
+  // ---------- full trip (from the origin terminus) ----------
+  // The stationboard only lists stops from the queried stop onwards. To get the stops before
+  // it, find where this line's runs in the other direction end (= likely origin terminus),
+  // query that terminus' board shortly before and pick the run that passes our stop at `ts`.
+  const zdt = (ts) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric",
+      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(ts * 1000)).map((x) => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+  };
+  // Run details from search.ch (CFF HAFAS + SIRI-SX): dining car, 2nd-class forecast, track, disruptions.
+  const SC = "https://timetable.search.ch/api";
+  async function info(q) {
+    const g = (k) => String(q.get(k) || "").slice(0, 120);
+    const from = g("from"), to = g("to"), alt = g("alt"), num = g("num"), dest = g("dest"), ts = Number(g("ts"));
+    if (!from || !to || !(ts > 0)) return { status: 400, body: { error: "from, to and ts required" } };
+    const key = zdt(ts);
+    const date = `${key.slice(5, 7)}/${key.slice(8, 10)}/${key.slice(0, 4)}`;
+    const term = (l) => (typeof l.terminal === "string" ? l.terminal : (l.terminal || {}).name) || "";
+    const same = (l) => String(l.departure).slice(0, 16) === key;
+    // Querying to the terminus returns disruptions for the whole run; the next stop is the fallback.
+    let leg = null;
+    for (const dst of [to, alt].filter(Boolean)) {
+      const [r] = await cached(`info:${from}:${dst}:${key}`, 120, () => getJSON(`${SC}/route.json?${enc([["from", from], ["to", dst],
+        ["date", date], ["time", key.slice(11)], ["num", "4"], ["lang", "fr"], ["show_delays", "1"], ["show_trackchanges", "1"]])}`, 12000));
+      const legs = (r.connections || []).map((c) => (c.legs || [])[0]).filter((l) => l && l.departure);
+      leg = legs.find((l) => same(l) && (l["*Z"] === num || l["*L"] === num || l.line === num || term(l) === dest)) || null;
+      if (leg) break;
+    }
+    if (!leg) return { status: 200, body: { found: false } };
+    const now = nowS();
+    const inside = (p) => Array.isArray(p) && p.some((x) => Array.isArray(x) && x[0] <= now && now <= x[1]);
+    const disruptions = Object.values(leg.disruptions || {}).filter((x) => x && typeof x === "object")
+      .filter((x) => !(x.periods && x.periods.publication) || inside(x.periods.publication))
+      .map((x) => {
+        const t = (x.texts && (x.texts.M || x.texts.L || x.texts.S)) || {};
+        const v = (k) => String(t[k] || "").trim();
+        return { id: String(x.id || v("summary")), summary: v("summary"), reason: v("reason"), duration: v("duration"),
+          description: v("description"), consequence: v("consequence"), recommendation: v("recommendation"),
+          current: !(x.periods && x.periods.validity) || inside(x.periods.validity) };
+      })
+      .filter((x) => x.summary)
+      .sort((a, b) => b.current - a.current);
+    const attrs = Object.entries(leg.attributes || {}).map(([k, v]) => ({ code: k.split("_").pop(), label: String(v) }));
+    const occ = String(leg.occupancy || "");
+    return { status: 200, body: { found: true, restaurant: attrs.some((a) => a.code === "WR"), attrs,
+      occ2: /^[1-3][1-3]$/.test(occ) ? Number(occ[1]) : null, track: leg.track || null, disruptions } };
+  }
+
+  const fetchBoardAt = (sid, dt) => cached(`boardat:${sid}:${dt}`, 20,
+    () => getJSON(`${API}/stationboard?${enc([["id", sid], ["datetime", dt], ["limit", "80"], ...modeQ(ALL_MODES), ...fieldQ(FIELDS)])}`, 15000));
+
+  async function trip(q) {
+    const g = (k) => (q.get(k) || "").slice(0, 120);
+    const sid = g("sid"), sname = g("sname"), num = g("num"), cat = g("cat"), op = g("op"), to = g("to"), ts = +g("ts");
+    if (!/^\d+$/.test(sid) || !ts) return { status: 400, body: { error: "sid and ts required" } };
+    const same = (d) => (d.number || "") === num && (d.category || "") === cat && (d.operator || "") === op;
+    const atStop = (p) => (p.station || {}).id === sid || (sname && (p.station || {}).name === sname);
+    const [home] = await fetchBoard(sid);
+    const cands = new Map();
+    for (const d of home.stationboard || []) {
+      if (!same(d) || d.to === to || cands.has(d.to)) continue;
+      const pl = (d.passList || []).filter((p) => p.station);
+      const z = pl[pl.length - 1];
+      if (!z || !z.station.id || z.station.id === sid) continue;
+      const dur = (z.arrivalTimestamp || z.departureTimestamp || 0) - (pl[0].departureTimestamp || 0);
+      cands.set(d.to, { id: z.station.id, name: d.to, dur: dur > 0 && dur < 6 * 3600 ? dur : 3600 });
+    }
+    // A terminus that is part of a station area (e.g. Gland) may publish the run from a sibling stop.
+    const list = [], seenId = new Set([sid]);
+    for (const c of [...cands.values()].slice(0, 3)) {
+      for (const id of [c.id].concat(HUBS[c.id] || [])) {
+        if (seenId.has(id) || list.length >= 6) continue;
+        seenId.add(id);
+        list.push(Object.assign({}, c, { id }));
+      }
+    }
+    let endsHere = false;
+    // The run passing our stop at `ts`, as listed on stop `id`'s board from `dt`.
+    const runFrom = async (id, dt, name) => {
+      const [b] = await fetchBoardAt(id, dt);
+      for (const d of b.stationboard || []) {
+        if (!same(d)) continue;
+        if (d.to === sname || (HUBS[sid] || []).some((h) => (d.passList || []).slice(-1).some((p) => (p.station || {}).id === h))) endsHere = true;
+        if (d.to !== to) continue;
+        const pl = (d.passList || []).filter((p) => p.station);
+        const at = pl.findIndex((p) => atStop(p) && Math.abs((p.departureTimestamp || p.arrivalTimestamp || 0) - ts) <= 60);
+        if (at > 0) return { origin: (b.station || {}).name || name, passList: pl, at };
+      }
+      return null;
+    };
+    const found = await Promise.all(list.map((c) => runFrom(c.id, zdt(ts - c.dur - 900), c.name).catch(() => null)));
+    let hit = found.filter(Boolean).sort((a, b) => b.at - a.at)[0];
+    // Fallback: over a longer window (search.ch board, ~3 h back), runs of this line in the other
+    // direction end at the likely origin terminus; their stop times give the travel time from there.
+    const n0 = (s) => String(s || "").replace(/^0+/, "");
+    const lt = (x) => Date.parse(String(x).replace(" ", "T") + "Z") / 1000;
+    const viaReverse = async () => {
+      const key = zdt(ts - 3 * 3600);
+      const date = `${key.slice(5, 7)}/${key.slice(8, 10)}/${key.slice(0, 4)}`;
+      const [sb] = await cached(`revb:${sid}:${key.slice(0, 13)}`, 600, () => getJSON(`${SC}/stationboard.json?${enc([["stop", sid],
+        ["date", date], ["time", key.slice(11)], ["limit", "300"], ["show_subsequent_stops", "1"]])}`, 15000));
+      // Candidates: each reverse terminus, plus stops near the end of the closest reverse run
+      // (a run may start short of the terminus, e.g. at Genève instead of Genève-Aéroport).
+      const seen = new Set(list.map((c) => c.id)), cands = [];
+      const add = (id, name, t, mid = false) => {
+        const dur = lt(t) - lt(ref);
+        if (!id || seen.has(String(id)) || String(id) === sid || name === to || name === sname) return;
+        seen.add(String(id));
+        cands.push({ id: String(id), name, mid, dur: dur > 0 && dur < 8 * 3600 ? dur : 3600 });
+      };
+      let ref = null, near = null;
+      for (const c of sb.connections || []) {
+        const t = c.terminal || {}, ss = c.subsequent_stops || [];
+        if ((c["*G"] || "") !== cat || ![c["*L"], c.line, c["*Z"]].some((v) => v && n0(v) === n0(num)) || !ss.length) continue;
+        if (t.name === to) continue;
+        ref = c.time;
+        const z = ss[ss.length - 1];
+        add(t.id, t.name, z.arr || z.dep);
+        if (!near || Math.abs(lt(c.time) - lt(zdt(ts))) < Math.abs(lt(near.time) - lt(zdt(ts)))) near = c;
+        if (cands.length >= 3) break;
+      }
+      if (near) {
+        const ss = near.subsequent_stops;
+        ref = near.time;
+        [ss.length - 2, ss.length - 3, Math.floor(ss.length / 2)].filter((i) => i > 0).forEach((i) => add(ss[i].id, ss[i].name, ss[i].arr || ss[i].dep, true));
+      }
+      const res = await Promise.all(cands.map((c) => runFrom(c.id, zdt(ts - c.dur - 900), c.name).then((r) => r && Object.assign(r, { mid: c.mid })).catch(() => null)));
+      return res.filter(Boolean).sort((x, y) => y.at - x.at)[0] || null;
+    };
+    if (!hit) { try { hit = await viaReverse(); } catch { /* keep the list from our stop onwards */ } }
+    // No earlier stops found, but runs of this line terminate here: the selected run starts here.
+    return { status: 200, body: hit ? Object.assign({ found: true }, hit)
+      : { found: false, startsHere: endsHere, tried: [...new Set(list.map((c) => c.name))] } };
+  }
+
+  // ---------- connections ----------
+  function applyThroughRunsConns(conns, origin) {
+    for (const r of THROUGH_RUNS) {
+      if (!(HUBS[r.stop] || []).includes(origin) || origin === r.via) continue;
+      const real = [];
+      for (const c of conns) {
+        for (const x of c.sections || []) {
+          const j = x.journey || {}, dep = x.departure || {};
+          if (j.number === r.number && (dep.station || {}).name === r.stop_name) real.push(dep.departureTimestamp || 0);
+        }
+      }
+      const out = [], seen = new Set();
+      for (const c of conns) {
+        const secs = c.sections || [];
+        const i = secs.findIndex((x) => x.journey);
+        if (i < 0) { out.push(c); continue; }
+        const leg = secs[i], j = leg.journey || {}, dep = leg.departure || {};
+        if (!(j.operator === r.operator && j.number === r.number && (dep.station || {}).name === r.via_name
+          && j.to !== r.stop_name && secs.slice(0, i).every((x) => !x.journey))) { out.push(c); continue; }
+        const ts = dep.departureTimestamp || 0;
+        const est = ts - r.lead_s;
+        if (realFromStop(real, est)) { out.push(c); continue; }
+        const k = `${ts}|${(c.to || {}).arrivalTimestamp}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const ndep = { station: { name: r.stop_name, coordinate: r.stop_xy }, departureTimestamp: est,
+          delay: dep.delay, platform: null, prognosis: null };
+        const nleg = Object.assign({}, leg, { departure: ndep, estimated: { via: r.via_name, viaTs: ts } });
+        if (j.passList) nleg.journey = Object.assign({}, j, { passList: [{ station: ndep.station, departureTimestamp: est }].concat(j.passList) });
+        const nc = Object.assign({}, c, { sections: [nleg].concat(secs.slice(i + 1)) });
+        nc.from = Object.assign({}, c.from || {}, { departureTimestamp: est, platform: null, prognosis: null });
+        const dur = ((c.to || {}).arrivalTimestamp || 0) - est;
+        const pad = (v) => String(v).padStart(2, "0");
+        if (dur > 0) nc.duration = `00d${pad(Math.floor(dur / 3600))}:${pad(Math.floor(dur % 3600 / 60))}:00`;
+        nc.estimated = true;
+        out.push(nc);
+      }
+      conns = out;
+    }
+    return conns;
+  }
+
+  async function connections(q) {
+    const p = (k, n = 80) => (q.get(k) || "").trim().slice(0, n);
+    const frm = p("from"), to = p("to");
+    if (!frm || !to) return { status: 400, body: { error: "from and to required" } };
+    const base = [["from", frm], ["to", to], ["limit", String(Math.min(6, Math.max(1, parseInt(p("limit", 2), 10) || 5)))]];
+    const date = p("date", 10), tm = p("time", 5), arrival = p("isArrivalTime", 1) === "1";
+    if (date) base.push(["date", date]);
+    if (tm) base.push(["time", tm]);
+    if (arrival) base.push(["isArrivalTime", "1"]);
+    const bucket = tm ? "" : Math.floor(nowS() / 60);
+    const fetchC = (modes, tag, origin) => {
+      const qq = origin ? [["from", origin]].concat(base.slice(1)) : base;
+      const url = `${API}/connections?${enc(qq.concat(modeQ(modes), fieldQ(CONN_FIELDS)))}`;
+      return cached(`conn:${tag}:${origin || ""}:${JSON.stringify(base)}:${bucket}`, 20, () => getJSON(url, 15000));
+    };
+    // Fastest-first ranking hides slower bus routes (e.g. Gland -> Nyon by TPN 811): merge an
+    // all-modes query with a bus/tram/boat-only query, and from a hub stop also search from the
+    // hub's other stops (TPN 811 leaves Gland from Mont Blanc sud in the published data).
+    const alts = arrival ? [] : (HUBS[frm] || []).filter((i) => i !== frm);
+    const jobs = [fetchC(ALL_MODES, "all"), fetchC(LOCAL_MODES, "local")].concat(alts.map((i) => fetchC(LOCAL_MODES, "hub", i)));
+    const settled = await Promise.allSettled(jobs);
+    let merged = [], stale = false;
+    const seen = new Set(), errs = [], meta = {};
+    const legKey = (c) => {
+      const first = (c.sections || []).find((x) => x.journey) || {};
+      const j = first.journey || {};
+      return JSON.stringify([j.category, j.number, (first.departure || {}).departureTimestamp, (c.to || {}).arrivalTimestamp]);
+    };
+    settled.forEach((s, n) => {
+      const isAlt = n >= 2;
+      if (s.status !== "fulfilled") { errs.push(s.reason); return; }
+      const [data, wasStale] = s.value;
+      stale = stale || wasStale;
+      if (!isAlt) { if (!meta.from) meta.from = data.from; if (!meta.to) meta.to = data.to; }
+      for (const c0 of data.connections || []) {
+        const k = legKey(c0);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        merged.push(Object.assign({}, c0, isAlt ? { _alt: true } : {}));
+      }
+    });
+    if (errs.length >= 2 && !merged.length) {
+      const e = errs[0];
+      return { status: e instanceof HttpError && e.status < 500 ? 400 : 502, body: { error: e.message || String(e) } };
+    }
+    const originXY = (meta.from || {}).coordinate || {};
+    merged = applyThroughRunsConns(merged, frm);
+    const now = nowS(), keep = [];
+    for (const c of merged) {
+      const isAlt = !!c._alt;
+      delete c._alt;
+      const secs = c.sections || [];
+      if (isAlt && secs.length && !secs[0].journey) continue; // alternate-stop result that starts by walking
+      const dep = ((secs[0] || {}).departure || {}).station || {};
+      const xy = dep.coordinate || {};
+      if (originXY.x != null && xy.x != null) {
+        const m = dist(originXY, xy);
+        if (m > 80) {
+          c.originOffset = { name: dep.name || "", m: Math.round(m / 10) * 10 };
+          // walking at ~75 m/min, a departure from another stop sooner than this is unreachable
+          const ts = (c.from || {}).departureTimestamp || 0;
+          if (isAlt && !tm && ts < now + m / 75 * 60) continue;
+        }
+      }
+      keep.push(c);
+    }
+    merged = keep;
+    if (arrival && settled[0].status === "fulfilled") {
+      // Arrive-by: the bus-only query reaches further back in time; keep the all-modes window.
+      const arr = (settled[0].value[0].connections || []).map((c) => (c.to || {}).arrivalTimestamp || 0).filter(Boolean);
+      const floor = arr.length ? Math.min(...arr) : 0;
+      merged = merged.filter((c) => ((c.to || {}).arrivalTimestamp || 0) >= floor);
+    }
+    merged.sort((a, b) => ((a.from || {}).departureTimestamp || 0) - ((b.from || {}).departureTimestamp || 0)
+      || ((a.to || {}).arrivalTimestamp || 0) - ((b.to || {}).arrivalTimestamp || 0));
+    return { status: 200, body: { connections: merged, from: meta.from, to: meta.to, stale } };
+  }
+
+  // ---------- route geometry ----------
+  const OSRM = { road: "https://router.project-osrm.org/route/v1/driving/",
+    foot: "https://routing.openstreetmap.de/routed-foot/route/v1/foot/" };
+  const BROUTER = "https://brouter.de/brouter";
+  const thin = (pts, n = 40) => {
+    if (pts.length <= n) return pts;
+    const step = (pts.length - 1) / (n - 1);
+    return Array.from({ length: n }, (_, i) => pts[Math.round(i * step)]);
+  };
+  async function routeShape(mode, pts) {
+    const wp = thin(pts);
+    let coords, source;
+    if (mode === "rail") {
+      const url = `${BROUTER}?lonlats=${wp.map(([la, lo]) => `${lo},${la}`).join("|")}&profile=rail&alternativeidx=0&format=geojson`;
+      coords = (await getJSON(url, 25000)).features[0].geometry.coordinates;
+      source = "brouter-rail";
+    } else {
+      const url = `${OSRM[mode]}${wp.map(([la, lo]) => `${lo},${la}`).join(";")}?overview=full&geometries=geojson`;
+      const d = await getJSON(url, 20000);
+      if (d.code !== "Ok") throw new Error(d.code || "osrm");
+      coords = d.routes[0].geometry.coordinates;
+      source = "osrm-" + (mode === "foot" ? "foot" : "driving");
+    }
+    const line = coords.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]);
+    const len = (arr) => arr.slice(1).reduce((s, b, i) => s + dist({ x: arr[i][0], y: arr[i][1] }, { x: b[0], y: b[1] }), 0);
+    const direct = len(pts), length = len(line);
+    // reject implausible detours (e.g. a snap to the wrong network)
+    if (line.length < 2 || (direct > 0 && length > 3 * direct + 2000)) throw new Error("implausible geometry");
+    return { coords: line, source, m: Math.round(length) };
+  }
+
+  async function shape(q) {
+    const mode = q.get("mode") || "road";
+    const pts = (q.get("pts") || "").split(";").filter(Boolean).map((pair) => pair.split(",").map((v) => +(+v).toFixed(5)));
+    if (!["road", "rail", "foot"].includes(mode) || pts.length < 2 || pts.length > 80
+      || pts.some((p) => p.length !== 2 || p.some((v) => !Number.isFinite(v)))) {
+      return { status: 400, body: { error: "mode and 2-80 pts required" } };
+    }
+    try {
+      const [data] = await cached(`shape:${mode}:${pts.join(";")}`, 7 * 86400, () => routeShape(mode, pts), true);
+      return { status: 200, body: data };
+    } catch (e) {
+      return { status: 200, body: { coords: pts, source: "straight", error: String(e.message || e) } };
+    }
+  }
+
+  // ---------- stations ----------
+  async function search(q) {
+    const s = (q.get("q") || "").trim().slice(0, 80);
+    if (s.length < 2) return { status: 200, body: { stations: [] } };
+    const [data] = await cached(`search:${s.toLowerCase()}`, SEARCH_TTL,
+      () => getJSON(`${API}/locations?${enc([["query", s], ["type", "station"]])}`, 8000));
+    return { status: 200, body: { stations: (data.stations || []).filter((x) => x.id).slice(0, 10) } };
+  }
+
+  async function nearby(q) {
+    const x = parseFloat(q.get("x")), y = parseFloat(q.get("y"));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { status: 400, body: { error: "x and y required" } };
+    if (!(x >= 45.0 && x <= 48.5 && y >= 5.0 && y <= 11.5)) return { status: 200, body: { stations: [], outside: true } };
+    const [data] = await cached(`nearby-xy:${x.toFixed(4)},${y.toFixed(4)}`, 300,
+      () => getJSON(`${API}/locations?${enc([["x", x.toFixed(6)], ["y", y.toFixed(6)]])}`, 10000));
+    return { status: 200, body: { stations: (data.stations || []).filter((s) => s.id).slice(0, 10) } };
+  }
+
+  // CARTE area mode: one stop's departures from 15 min ago (so vehicles between stops are covered),
+  // with the journey id so the same run seen at several stops can be merged.
+  const AREA_FIELDS = FIELDS.concat(["stationboard/name"]);
+  async function areaBoard(q) {
+    const sid = (q.get("id") || "").trim();
+    if (!/^\d+$/.test(sid)) return { status: 400, body: { error: "id required" } };
+    const train = q.get("modes") === "train", lim = Math.min(40, Math.max(10, parseInt(q.get("limit"), 10) || 40));
+    const slot = Math.floor(nowS() / 60) * 60;
+    const [data, stale] = await cached(`area:${sid}:${train ? "t" : "a"}${lim}:${slot}`, 60,
+      () => getJSON(`${API}/stationboard?${enc([["id", sid], ["datetime", zdt(slot - 900)], ["limit", String(lim)], ...modeQ(train ? ["train"] : ALL_MODES), ...fieldQ(AREA_FIELDS)])}`, 15000));
+    const st = data.station || {};
+    return { status: 200, body: { station: { id: st.id || sid, name: st.name || "", coordinate: st.coordinate }, stale,
+      stationboard: (data.stationboard || []).map((d) => Object.assign({}, d, { stopName: st.name || "", stopId: st.id || sid })) } };
+  }
+
+  async function route(name, q) {
+    try {
+      if (name === "board") {
+        const ids = (q.get("ids") || "").split(",").filter((i) => /^\d+$/.test(i.trim())).slice(0, 6);
+        if (!ids.length) return { status: 400, body: { error: "ids required" } };
+        return { status: 200, body: await board(ids, q.get("auto") === "1") };
+      }
+      if (name === "search") return await search(q);
+      if (name === "connections") return await connections(q);
+      if (name === "shape") return await shape(q);
+      if (name === "nearby") return await nearby(q);
+      if (name === "areaboard") return await areaBoard(q);
+      if (name === "trip") return await trip(q);
+      if (name === "info") return await info(q);
+      return { status: 404, body: { error: "not found" } };
+    } catch (e) {
+      return { status: 502, body: { error: String((e && e.message) || e) } };
+    }
+  }
+
+  // Drop-in replacement for fetch("api/<endpoint>?…"): resolves to a real Response.
+  window.ttFetch = async (path, opts = {}) => {
+    const u = new URL(path, location.href);
+    const name = u.pathname.split("/api/").pop();
+    const work = route(name, u.searchParams);
+    const sig = opts.signal;
+    const res = await (sig ? Promise.race([work, new Promise((_, rej) => {
+      const abort = () => rej(new DOMException("Aborted", "AbortError"));
+      if (sig.aborted) abort(); else sig.addEventListener("abort", abort, { once: true });
+    })]) : work);
+    return new Response(JSON.stringify(res.body), { status: res.status, headers: { "Content-Type": "application/json" } });
+  };
+})();
