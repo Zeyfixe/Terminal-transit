@@ -291,6 +291,7 @@
 
   let trail = null;
   function draw() {
+    selTaps = [];
     const C = M.pal();
     gRoutes.clearLayers(); gStops.clearLayers(); gHome.clearLayers();
     trail = null;
@@ -304,7 +305,7 @@
       if (on) L.polyline(r.leg.coords, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
       const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt" }, style)).addTo(gRoutes);
       L.polyline(r.leg.coords, { color: C.bg, opacity: 0, weight: 16 })
-        .on("click", (e) => { L.DomEvent.stop(e); choose(r.line, null); })
+        .on("click", (e) => { L.DomEvent.stop(e); if (!tapStop(e.latlng)) choose(r.line, null); })
         .bindTooltip(`${esc(label(r.d))} → ${esc(r.d.to)}`, { sticky: true, className: "maptip" }).addTo(gRoutes);
       if (on) {
         const run = runs.find((x) => x.key === sel.run && x.line === r.line && x.d.to === r.d.to && within(x.leg, r.leg)) || r;
@@ -312,18 +313,21 @@
         if (!trail || sel.run === run.key) { trail = L.polyline([], { color: C.past, weight: 6, opacity: 1, lineCap: "butt", interactive: false }).addTo(gRoutes); trail.run = run.key; }
         const v = vehState(run, Date.now()), gone = (i) => v.state === "done" || (v.state === "moving" && i <= v.i);
         const sIdx = run.leg.stops.map((p) => run.pl.findIndex((q) => q.station && q.station.name === p.name));
+        selTaps = run.leg.stops.map((p, i) => { const s = (run.pl[sIdx[i]] || {}).station; return s && s.id && { id: s.id, name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }; }).filter(Boolean);
         run.leg.stops.forEach((p, i) => L.circleMarker(p.ll, Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
           gone(sIdx[i]) ? { color: C.past, fillColor: C.pastFill } : {}))
-          .on("click", (e) => { L.DomEvent.stop(e); const s = (run.pl[sIdx[i]] || {}).station; if (s && s.id) openStop({ id: s.id, name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }); })
-          .bindTooltip(`${esc(p.name)} · ${fmtTime.format(p.t)}`, { direction: "top", className: "maptip" }).addTo(gStops));
+          .bindTooltip(`${esc(p.name)} · ${fmtTime.format(p.t)}`, { direction: "top", className: "maptip" }).addTo(gStops)
+          .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng); }));
+        run.leg.stops.forEach((p) => L.circleMarker(p.ll, { radius: HIT, stroke: false, fillOpacity: 0 }).on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng); }).addTo(gStops));
       } else if (!has) pl.bringToBack();
     });
+    tapStops = view.stops.concat(selTaps);
     view.stops.forEach((st) => {
       const ll = [st.coordinate.x, st.coordinate.y];
       L.circleMarker(ll, { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8, interactive: false }).addTo(gHome);
-      // Invisible finger-sized target: tap a stop for its departures.
-      L.circleMarker(ll, { radius: 12, stroke: false, fillOpacity: 0 })
-        .on("click", (e) => { L.DomEvent.stop(e); openStop(st); })
+      // Invisible finger-sized target (the drawn dot stays small): tap near a stop for its departures.
+      L.circleMarker(ll, { radius: HIT, stroke: false, fillOpacity: 0 })
+        .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(st); })
         .bindTooltip(esc(st.name), { direction: "top", className: "maptip" }).addTo(gHome);
     });
     const ss = stopSel && stopSel.st.coordinate;
@@ -461,7 +465,23 @@
   }
 
   // ---------- Stop sheet: tap a stop for its next departures, delays and disruptions ----------
-  let stopSel = null, stopT = 0;
+  let stopSel = null, stopT = 0, tapStops = [], selTaps = [];
+  // Tap radius in screen pixels: a fingertip (~44 px) on touch screens, smaller with a mouse.
+  const HIT = matchMedia("(pointer: coarse)").matches ? 22 : 14;
+  // Opens the stop closest to a tap, so neighbouring targets that overlap resolve to the nearer stop.
+  function tapStop(ll, px = HIT) {
+    if (!map || !ll) return false;
+    const p = map.latLngToContainerPoint(ll);
+    let best = null, bd = px;
+    tapStops.forEach((st) => {
+      const c = st.coordinate;
+      if (!st.id || !c || c.x == null) return;
+      const d = p.distanceTo(map.latLngToContainerPoint([c.x, c.y]));
+      if (d <= bd) { bd = d; best = st; }
+    });
+    if (best) openStop(best);
+    return !!best;
+  }
   function openStop(st) {
     if (!st || !st.id) return;
     sel = null; clearTimeout(stopT);
@@ -626,7 +646,7 @@
     }).addTo(map);
     map.fitBounds(CH);
     gRoutes = L.layerGroup().addTo(map); gStops = L.layerGroup().addTo(map); gHome = L.layerGroup().addTo(map); gVeh = L.layerGroup().addTo(map);
-    map.on("click", () => { if (sel) choose(null); else if (stopSel) closeStop(); });
+    map.on("click", (e) => { if (tapStop(e.latlng, HIT + 8)) return; if (sel) choose(null); else if (stopSel) closeStop(); });
     // While the map animates, leave markers alone (Leaflet moves them); reconcile once it stops.
     map.on("movestart zoomstart", () => { anim = true; });
     map.on("moveend", () => {

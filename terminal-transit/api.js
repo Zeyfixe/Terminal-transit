@@ -582,7 +582,9 @@
       const q = xy(pts[s]), lim = s === 0 || s === last ? Math.max(250, 2 * tol) : tol;
       let best = null;
       for (let i = from; i < L.length - 1; i++) {
-        if (best && cum[i] - best.at > 300) break; // keep the first pass near the stop (loop lines)
+        // Keep the first pass near an intermediate stop (loop lines); the terminus takes the closest point
+        // on the rest of the route, which may first run past it on a one-way loop (811 at Gland, gare nord).
+        if (best && s !== last && cum[i] - best.at > 300) break;
         const h = proj(q, i);
         if (h.at >= prevAt && h.d <= lim && (!best || h.d < best.d)) best = h;
       }
@@ -665,7 +667,7 @@
       return { status: 400, body: { error: "mode and 2-80 pts required" } };
     }
     try {
-      const key = `shape:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
+      const key = `shape2:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
       const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
       // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
       if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }
