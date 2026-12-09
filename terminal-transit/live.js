@@ -253,7 +253,7 @@
     const gen = ++shapeGen;
     if (!map || map.getZoom() < 11) return;
     const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || (q.d.type === "train") - (p.d.type === "train"));
-    const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && r.leg.source === "straight") fitOnto(r, rep); });
+    const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && r.leg.source !== rep.leg.source) fitOnto(r, rep); });
     const todo = [];
     reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } else if (rep.leg.geom) todo.push(rep); });
     redrawSoon();
@@ -275,11 +275,18 @@
     el.dot.className = `dot ${cls || ""}`;
   }
 
-  // One drawn route per line + direction: the run with the most stops.
+  // One drawn route per stop pattern. Boards list runs from the queried stop onward, so most runs are a
+  // contiguous part of a longer pattern of the same line and direction: they ride on it instead of being
+  // drawn (and shaped) as separate fragments. Branches and short turns keep their own route.
+  const names = (leg) => leg.stops.map((p) => p.name);
+  const within = (a, b) => { const n = names(b), i0 = n.indexOf(a.stops[0].name); return i0 >= 0 && a.stops.every((p, i) => n[i0 + i] === p.name); };
   function routesByDir() {
     const by = new Map();
-    runs.forEach((r) => { const k = `${r.line}|${r.d.to}`; const o = by.get(k); if (!o || r.leg.coords.length > o.leg.coords.length || r.pl.length > o.pl.length) by.set(k, r); });
-    return [...by.values()];
+    runs.forEach((r) => { const k = `${r.line}|${r.d.to}|${names(r.leg).join(">")}`; const o = by.get(k); if (!o || (o.leg.source === "straight" && r.leg.source !== "straight")) by.set(k, r); });
+    const kept = [];
+    [...by.values()].sort((p, q) => q.leg.stops.length - p.leg.stops.length || (p.key < q.key ? -1 : 1))
+      .forEach((r) => { if (!kept.some((o) => o.line === r.line && o.d.to === r.d.to && within(r.leg, o.leg))) kept.push(r); });
+    return kept;
   }
 
   let trail = null;
@@ -300,18 +307,27 @@
         .on("click", (e) => { L.DomEvent.stop(e); choose(r.line, null); })
         .bindTooltip(`${esc(label(r.d))} → ${esc(r.d.to)}`, { sticky: true, className: "maptip" }).addTo(gRoutes);
       if (on) {
-        const run = runs.find((x) => x.key === sel.run && `${x.line}|${x.d.to}` === `${r.line}|${r.d.to}`) || r;
+        const run = runs.find((x) => x.key === sel.run && x.line === r.line && x.d.to === r.d.to && within(x.leg, r.leg)) || r;
         // Part already travelled by the selected run: grey trail (updated in update()) and grey stops.
         if (!trail || sel.run === run.key) { trail = L.polyline([], { color: C.past, weight: 6, opacity: 1, lineCap: "butt", interactive: false }).addTo(gRoutes); trail.run = run.key; }
         const v = vehState(run, Date.now()), gone = (i) => v.state === "done" || (v.state === "moving" && i <= v.i);
         const sIdx = run.leg.stops.map((p) => run.pl.findIndex((q) => q.station && q.station.name === p.name));
         run.leg.stops.forEach((p, i) => L.circleMarker(p.ll, Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
           gone(sIdx[i]) ? { color: C.past, fillColor: C.pastFill } : {}))
+          .on("click", (e) => { L.DomEvent.stop(e); const s = (run.pl[sIdx[i]] || {}).station; if (s && s.id) openStop({ id: s.id, name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }); })
           .bindTooltip(`${esc(p.name)} · ${fmtTime.format(p.t)}`, { direction: "top", className: "maptip" }).addTo(gStops));
       } else if (!has) pl.bringToBack();
     });
-    view.stops.forEach((st) => L.circleMarker([st.coordinate.x, st.coordinate.y], { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8 })
-      .bindTooltip(esc(st.name), { direction: "top", className: "maptip" }).addTo(gHome));
+    view.stops.forEach((st) => {
+      const ll = [st.coordinate.x, st.coordinate.y];
+      L.circleMarker(ll, { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8, interactive: false }).addTo(gHome);
+      // Invisible finger-sized target: tap a stop for its departures.
+      L.circleMarker(ll, { radius: 12, stroke: false, fillOpacity: 0 })
+        .on("click", (e) => { L.DomEvent.stop(e); openStop(st); })
+        .bindTooltip(esc(st.name), { direction: "top", className: "maptip" }).addTo(gHome);
+    });
+    const ss = stopSel && stopSel.st.coordinate;
+    if (ss && ss.x != null) L.circleMarker([ss.x, ss.y], { radius: 7, color: C.sel, weight: 3, fillColor: C.bg, fillOpacity: 1, interactive: false }).addTo(gHome);
     const srcs = [...new Set(runs.map((r) => M.SRC[r.leg.source] || r.leg.source))];
     el.note.textContent = detail ? (srcs.length ? `TRACÉS : ${srcs.join(" · ")}` : "") : "TRACÉS SIMPLIFIÉS (LIGNES DROITES ENTRE ARRÊTS) EN VUE NATIONALE";
     const fresh = view.from ? ` · HORAIRES LUS ${fmtTime.format(view.from)}${view.to - view.from > 60000 ? `–${fmtTime.format(view.to)}` : ""}` : "";
@@ -404,6 +420,7 @@
   }
 
   function choose(line, run) {
+    if (stopSel) { stopSel = null; clearTimeout(stopT); }
     if (!line || (sel && sel.line === line && (!run || sel.run === run))) { sel = null; draw(); update(); panel(); if (lsheet) lsheet.snap("peek"); return; }
     const first = runs.filter((r) => r.line === line).map((r) => [r, vehState(r, Date.now())])
       .sort((a, b) => (a[1].state === "moving" ? 0 : 1) - (b[1].state === "moving" ? 0 : 1) || a[0].d.expected - b[0].d.expected)[0];
@@ -443,8 +460,82 @@
     return `${vn} EN ROUTE · ENTRE ${a} ET ${b}`;
   }
 
+  // ---------- Stop sheet: tap a stop for its next departures, delays and disruptions ----------
+  let stopSel = null, stopT = 0;
+  function openStop(st) {
+    if (!st || !st.id) return;
+    sel = null; clearTimeout(stopT);
+    stopSel = { st: { id: st.id, name: st.name, coordinate: st.coordinate }, deps: null, err: "", dis: null, at: 0 };
+    draw(); update(); panel();
+    if (lsheet && lsheet.cur() === "peek") lsheet.snap(wide() ? "full" : "half");
+    loadStop();
+  }
+  function closeStop() { stopSel = null; clearTimeout(stopT); draw(); update(); panel(); if (lsheet) lsheet.snap("peek"); }
+  async function loadStop() {
+    const s = stopSel;
+    if (!s) return;
+    clearTimeout(stopT);
+    s.busy = true;
+    try {
+      const r = await ttFetch(`api/board?ids=${encodeURIComponent(s.st.id)}&auto=0`, { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      if (stopSel !== s) return;
+      const now = Date.now();
+      s.deps = TT.normalize(j.stationboard).filter((d) => TT.pending(d, now)).sort((a, b) => a.expected - b.expected).slice(0, 24);
+      if (j.stops && j.stops[0] && j.stops[0].name) s.st.name = j.stops[0].name;
+      Object.assign(s, { err: "", stale: !!j.stale, at: now });
+    } catch (e) {
+      if (stopSel !== s) return;
+      s.err = String(e.message || "ERREUR").toUpperCase();
+    }
+    s.busy = false;
+    panel();
+    if (!s.err) stopInfo(s);
+    stopT = setTimeout(() => { if (stopSel === s && !el.view.hidden) loadStop(); }, s.err ? 20000 : 60000);
+  }
+  // Disruptions come with the run details (search.ch, CFF HAFAS + SIRI-SX): one lookup per line and direction.
+  async function stopInfo(s) {
+    const seen = new Set(), qs = [];
+    s.deps.forEach((d) => { const k = `${d.c}|${d.n}|${d.to}`, q = TT.infoQ(d); if (q && !seen.has(k) && qs.length < 6) { seen.add(k); qs.push([d, q]); } });
+    if (!qs.length) { s.dis = []; s.disOk = false; panel(); return; }
+    const res = await Promise.all(qs.map(([d, q]) => TT.getInfo(q).then((inf) => [d, inf], () => [d, null])));
+    if (stopSel !== s) return;
+    const by = new Map();
+    res.forEach(([d, inf]) => ((inf && inf.disruptions) || []).forEach((x) => {
+      const k = `${x.summary}|${x.duration}`, e = by.get(k) || Object.assign({ lines: new Set() }, x);
+      e.lines.add(label(d)); by.set(k, e);
+    }));
+    s.dis = [...by.values()].sort((a, b) => b.current - a.current);
+    s.disOk = res.some(([, inf]) => inf && !inf.error);
+    panel();
+  }
+  function stopPanel(now) {
+    const s = stopSel, rows = (s.deps || []).filter((d) => TT.pending(d, now)), late = rows.filter((d) => d.delay > 0);
+    s.shown = rows;
+    const meta = [s.deps ? `${rows.length} DÉPART${rows.length > 1 ? "S" : ""}` : "", late.length ? `${late.length} RETARD${late.length > 1 ? "S" : ""} · MAX +${Math.max(...late.map((d) => d.delay))} MIN` : s.deps && rows.length ? "AUCUN RETARD SIGNALÉ" : "",
+      s.at ? `MAJ ${fmtTime.format(s.at)}` : ""].filter(Boolean).join(" · ");
+    const dis = s.dis == null ? (s.deps && rows.length ? `<div class="sp-note">PERTURBATIONS · VÉRIFICATION…</div>` : "")
+      : s.dis.length ? `<div class="sp-dis">${s.dis.map((x) => `<div class="dis-card${x.current ? "" : " planned"}"><b>${x.current ? "⚠ " : "PRÉVU · "}${esc(x.summary.toUpperCase())}</b><span>${esc([`LIGNE${x.lines.size > 1 ? "S" : ""} ${[...x.lines].join(", ")}`, x.reason, x.duration].filter(Boolean).join(" · "))}</span>${x.description ? `<span>${esc(x.description)}</span>` : ""}${x.consequence ? `<span>${esc(x.consequence)}</span>` : ""}</div>`).join("")}</div>`
+      : `<div class="sp-note">${s.disOk ? "AUCUNE PERTURBATION SIGNALÉE SUR CES LIGNES" : "PERTURBATIONS INDISPONIBLES POUR CET ARRÊT"}</div>`;
+    const list = !s.deps ? `<div class="lp-empty">${s.err ? `HORAIRE INDISPONIBLE · ${esc(s.err)}<br>NOUVEL ESSAI AUTOMATIQUE DANS 20 S` : "CHARGEMENT DES DÉPARTS…"}</div>${s.err ? `<button type="button" class="go lp-go" data-act="stop-retry">RÉESSAYER</button>` : ""}`
+      : !rows.length ? `<div class="lp-empty">AUCUN DÉPART PRÉVU À CET ARRÊT</div>`
+      : `<ul class="lp-lines sp-deps">${rows.map((d, i) => {
+        const cd = TT.countdown(d.expected - now), lt = d.delay > 0;
+        const dl = d.delay == null ? "HORAIRE" : lt ? `+${d.delay} MIN` : "À L'HEURE";
+        const pf = d.platform ? ` · ${d.mode === "train" ? "VOIE" : "QUAI"} ${esc(d.platform)}${d.platformChanged ? "!" : ""}` : "";
+        return `<li><button type="button" data-dep="${i}"><span class="sp-t">${fmtTime.format(d.expected)}${lt ? `<s>${fmtTime.format(d.sched)}</s>` : ""}</span>${badgeHtml(d, true)}<span class="sp-to">${esc(d.to)}<small${d.platformChanged ? ' class="chg"' : ""}>${esc((d.opLabel || TT.MODE_LABEL[d.type] || "").toUpperCase())}${pf}</small></span><span class="sp-r"><b class="cd ${cd.cls}">${cd.text}</b><i class="${lt ? (d.delay >= 5 ? "late big" : "late") : d.delay == null ? "none" : ""}">${dl}</i></span></button></li>`;
+      }).join("")}</ul>`;
+    el.body.innerHTML = `<div class="bs-peek"><div class="bs-head lp-top"><span class="lp-title"><span class="mi">${TT.ICONS[/,/.test(s.st.name) && !isHub(s.st) ? "bus" : "train"] || ""}</span><span class="sdest">${esc(s.st.name)}</span></span><button type="button" class="lp-x" data-act="stop-close" aria-label="Fermer l'arrêt">×</button></div>
+      <div class="lp-meta">ARRÊT · PROCHAINS DÉPARTS${meta ? ` · ${esc(meta)}` : ""}${s.busy && s.deps ? " · MISE À JOUR…" : ""}${s.err && s.deps ? ` · MISE À JOUR ÉCHOUÉE` : ""}</div></div>
+      ${dis}${list}
+      <div class="lp-src sp-src">TEMPS RÉEL TRANSPORT.OPENDATA.CH${s.stale ? " (CACHE)" : ""} · PERTURBATIONS SEARCH.CH (CFF HAFAS) · TOUCHEZ UN DÉPART POUR SES ARRÊTS</div>`;
+    if (lsheet) lsheet.refresh();
+  }
+
   function panel() {
     const now = Date.now();
+    if (stopSel) return stopPanel(now);
     if (!sel) {
       const by = new Map();
       runs.forEach((r) => { if (!by.has(r.line)) by.set(r.line, { r, dirs: new Set(), n: 0 }); const o = by.get(r.line); o.dirs.add(r.d.to); if (vehState(r, now).state === "moving") o.n++; });
@@ -492,6 +583,9 @@
     if (b.dataset.line) return choose(b.dataset.line, null);
     if (b.dataset.run) { sel.run = b.dataset.run; draw(); update(); panel(); loadFull(sel.run); return; }
     if (b.dataset.act === "close") return choose(null);
+    if (b.dataset.act === "stop-close") return closeStop();
+    if (b.dataset.act === "stop-retry") { stopSel.err = ""; panel(); return loadStop(); }
+    if (b.dataset.dep && stopSel && stopSel.shown) { const d = stopSel.shown[+b.dataset.dep]; if (d) TT.openSheet(d); return; }
     if (b.dataset.act === "sheet") { const r = runs.find((x) => x.key === sel.run); if (r) TT.openSheet(r.d); }
   });
 
@@ -532,7 +626,7 @@
     }).addTo(map);
     map.fitBounds(CH);
     gRoutes = L.layerGroup().addTo(map); gStops = L.layerGroup().addTo(map); gHome = L.layerGroup().addTo(map); gVeh = L.layerGroup().addTo(map);
-    map.on("click", () => { if (sel) choose(null); });
+    map.on("click", () => { if (sel) choose(null); else if (stopSel) closeStop(); });
     // While the map animates, leave markers alone (Leaflet moves them); reconcile once it stops.
     map.on("movestart zoomstart", () => { anim = true; });
     map.on("moveend", () => {
@@ -623,7 +717,7 @@
     build();
     clearInterval(tick);
     let n = 0;
-    tick = setInterval(() => { if (anim) return; update(); if (++n % 5 === 0 && sel) panel(); if (n % 30 === 0) build(); }, RM.matches ? 5000 : 1000);
+    tick = setInterval(() => { if (anim) return; update(); if (++n % 5 === 0 && (sel || stopSel)) panel(); if (n % 30 === 0) build(); }, RM.matches ? 5000 : 1000);
   }
   function deactivate() { clearInterval(tick); tick = 0; meStop(); }
 

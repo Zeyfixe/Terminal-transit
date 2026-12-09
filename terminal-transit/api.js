@@ -513,7 +513,8 @@
   // sync with the operators' timetables by the Swiss OSM community). Swiss Overpass instance first.
   const OVERPASS = ["https://overpass.osm.ch/api/interpreter", "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
-  const OSM_ROUTES = { bus: "bus|trolleybus|minibus|share_taxi|coach", tram: "tram|light_rail" };
+  const OSM_ROUTES = { bus: "bus|trolleybus|minibus|share_taxi|coach", tram: "tram|light_rail",
+    train: "train|light_rail|subway|monorail|funicular|railway" };
   const REF_RE = /^[\p{L}\d][\p{L}\d .+\/-]{0,9}$/u;
   let opBusy = 0;
   const opWait = [];
@@ -578,7 +579,7 @@
     const hits = [], last = pts.length - 1, maxSkip = Math.max(1, Math.floor(pts.length * 0.15));
     let from = 0, prevAt = 0, prevPt = null, cost = 0, skipped = 0;
     for (let s = 0; s < pts.length; s++) {
-      const q = xy(pts[s]), lim = s === 0 || s === last ? 250 : tol;
+      const q = xy(pts[s]), lim = s === 0 || s === last ? Math.max(250, 2 * tol) : tol;
       let best = null;
       for (let i = from; i < L.length - 1; i++) {
         if (best && cum[i] - best.at > 300) break; // keep the first pass near the stop (loop lines)
@@ -596,12 +597,37 @@
   }
   async function osmShape(kind, ref, pts) {
     const b = pts.reduce((o, [la, lo]) => [Math.min(o[0], la), Math.min(o[1], lo), Math.max(o[2], la), Math.max(o[3], lo)], [90, 180, -90, -180]);
+    // Long-distance trains span the country: their relations are too heavy to fetch, BRouter handles them.
+    if (kind === "train" && b[2] - b[0] + b[3] - b[1] > 0.9) return null;
     const bb = [Math.floor(b[0] * 20) / 20, Math.floor(b[1] * 20) / 20, Math.ceil(b[2] * 20) / 20, Math.ceil(b[3] * 20) / 20].map((v) => v.toFixed(2));
-    const q = `[out:json][timeout:20];rel["type"="route"]["route"~"^(${OSM_ROUTES[kind]})$"]["ref"="${ref}"](${bb.join(",")});out geom;`;
+    // Train refs are tagged "R55" or "IR 15": accept both spellings.
+    const tm = kind === "train" && /^([A-Za-z]+) ?(\d[\dA-Za-z]*)$/.exec(ref);
+    const rf = tm ? `["ref"~"^${tm[1]} ?${tm[2]}$"]` : `["ref"="${ref}"]`;
+    const q = `[out:json][timeout:20];rel["type"="route"]["route"~"^(${OSM_ROUTES[kind]})$"]${rf}(${bb.join(",")});out geom;`;
     const [lines] = await cached(`osmrel:${kind}:${ref}:${bb.join(",")}`, 7 * 86400, async () => (await overpass(q)).elements.map(relLine).filter((l) => l.c.length > 1));
     let best = null;
-    lines.forEach((l) => { const f = fitLine(l, pts); if (f && (!best || f.cost < best.cost)) best = f; });
+    lines.forEach((l) => { const f = fitLine(l, pts, kind === "train" ? 150 : 90); if (f && (!best || f.cost < best.cost)) best = f; });
     return best && { coords: best.coords, source: "osm-route", m: Math.round(best.m) };
+  }
+
+  const brouter = async (wp) => (await getJSON(`${BROUTER}?lonlats=${wp.map(([la, lo]) => `${lo},${la}`).join("|")}&profile=rail&alternativeidx=0&format=geojson`, 25000))
+    .features[0].geometry.coordinates;
+  // One stop off the routable network (e.g. an underground platform snapped to another line) fails the
+  // whole request: retry in chunks, then stop by stop, and bridge only the pairs that still fail.
+  async function brouterLine(wp) {
+    try { return await brouter(wp); } catch { if (wp.length < 3) throw new Error("brouter"); }
+    const out = [];
+    let ok = 0;
+    const add = (c) => out.push(...(out.length ? c.slice(1) : c));
+    for (let i = 0; i < wp.length - 1; i += 5) {
+      const ch = wp.slice(i, i + 6);
+      try { add(await brouter(ch)); ok++; continue; } catch { /* stop by stop */ }
+      for (let j = 0; j < ch.length - 1; j++) {
+        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch { add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); }
+      }
+    }
+    if (!ok) throw new Error("brouter");
+    return out;
   }
 
   async function routeShape(mode, pts, kind, ref) {
@@ -612,8 +638,7 @@
     const wp = thin(pts);
     let coords, source;
     if (mode === "rail") {
-      const url = `${BROUTER}?lonlats=${wp.map(([la, lo]) => `${lo},${la}`).join("|")}&profile=rail&alternativeidx=0&format=geojson`;
-      coords = (await getJSON(url, 25000)).features[0].geometry.coordinates;
+      coords = await brouterLine(wp);
       source = "brouter-rail";
     } else {
       const url = `${OSRM[mode]}${wp.map(([la, lo]) => `${lo},${la}`).join(";")}?overview=full&geometries=geojson`;
@@ -632,7 +657,7 @@
 
   async function shape(q) {
     const mode = q.get("mode") || "road";
-    const kind = OSM_ROUTES[q.get("kind")] && mode === "road" ? q.get("kind") : "", ref = (q.get("ref") || "").trim();
+    const k = q.get("kind"), kind = OSM_ROUTES[k] && (k === "train" ? mode === "rail" : mode === "road") ? k : "", ref = (q.get("ref") || "").trim();
     const lineRef = kind && REF_RE.test(ref) ? ref : "";
     const pts = (q.get("pts") || "").split(";").filter(Boolean).map((pair) => pair.split(",").map((v) => +(+v).toFixed(5)));
     if (!["road", "rail", "foot"].includes(mode) || pts.length < 2 || pts.length > 80

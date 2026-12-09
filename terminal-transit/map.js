@@ -236,7 +236,8 @@
     if (!l.geom) { l.source = "water"; return; }
     try {
       const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
-      const line = l.geom === "road" && l.b && l.b.n ? `&kind=${l.b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(l.b.n)}` : "";
+      const b = l.b, line = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
+        : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
       const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
       const d = await res.json();
       if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; }
