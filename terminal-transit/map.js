@@ -265,7 +265,7 @@
     stop();
     el.modal.hidden = true;
     document.documentElement.classList.remove("maplock");
-    if (window.TT) TT.layerDone("map");
+    if (window.TT && TT.layerDone) TT.layerDone("map");
     if (lastFocus) lastFocus.focus();
   }
 
@@ -304,7 +304,7 @@
       const b = badge(s.journey);
       return `${vehicle(b.type, "")}<span class="badge ${b.type}"${TT.opStyle(b)}><span class="c">${esc(b.c)}</span>${b.n ? `<span class="n">${esc(b.n)}</span>` : ""}</span>`;
     }).join('<span class="sep">›</span>') + (lastJ && lastJ.journey.to ? `<span class="sdest">→ ${esc(lastJ.journey.to)}</span>` : "");
-    if (el.modal.hidden && window.TT) TT.layerOpen("map", close);
+    if (el.modal.hidden && window.TT && TT.layerOpen) TT.layerOpen("map", close);
     el.modal.hidden = false;
     document.documentElement.classList.add("maplock");
     if (!mSheet) mSheet = sheet(el.sheet, { onDismiss: close });

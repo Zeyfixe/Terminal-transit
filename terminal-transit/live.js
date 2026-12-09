@@ -414,7 +414,7 @@
       if (!m || m.st !== v.state || m.stack !== sid) {
         if (m) m.remove();
         m = L.marker(p.ll, { icon: vehIcon(r, v.state, stack, extra, mini && !(sel && sel.line === r.line)), keyboard: true, title: `${label(r.d)} → ${r.d.to} · position estimée` })
-          .on("click", (e) => { L.DomEvent.stop(e); if (!tapStop(map.mouseEventToLatLng(e.originalEvent))) choose(r.line, r.key); }).addTo(gVeh);
+          .on("click", (e) => { L.DomEvent.stop(e); if (!tapStop(tapLL(e))) choose(r.line, r.key); }).addTo(gVeh);
         m.st = v.state; m.stack = sid;
         markers.set(r.key, m);
       } else m.setLatLng(p.ll);
@@ -483,6 +483,11 @@
   // Tap radius in screen pixels: a fingertip (~44 px) on touch screens, smaller with a mouse.
   const HIT = matchMedia("(pointer: coarse)").matches ? 22 : 14;
   // Opens the stop closest to a tap, so neighbouring targets that overlap resolve to the nearer stop.
+  // Where the finger or pointer actually landed (marker events report the marker's own position).
+  function tapLL(e) {
+    const o = e.originalEvent || {}, t = (o.changedTouches && o.changedTouches[0]) || o;
+    return t && t.clientX != null ? map.mouseEventToLatLng(t) : e.latlng;
+  }
   function tapStop(ll, px = HIT) {
     if (!map || !ll) return false;
     const p = map.latLngToContainerPoint(ll);
@@ -582,7 +587,7 @@
   const dayFmt = new Intl.DateTimeFormat("fr-CH", { weekday: "short" });
   const whenTxt = (t, now) => { const d = new Date(t); return `${d.toDateString() === new Date(now).toDateString() ? "" : `${dayFmt.format(d).replace(".", "").toUpperCase()} `}${fmtTime.format(d)}`; };
   function panel() {
-    if (sel || stopSel) TT.layerOpen("live", liveClose); else TT.layerDone("live");
+    if (TT.layerOpen) { if (sel || stopSel) TT.layerOpen("live", liveClose); else TT.layerDone("live"); }
     const now = Date.now();
     if (stopSel) return stopPanel(now);
     if (!sel) {
