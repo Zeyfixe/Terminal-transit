@@ -59,7 +59,7 @@
   const t = (ts, delay) => ts ? ts * 1000 + (typeof delay === "number" ? delay * 60000 : 0) : null;
   const GEOM = { bus: "road", tram: "road", train: "rail", metro: "rail", cable: "rail", boat: null };
   const SRC = {
-    "osm-route": "ITINÉRAIRES DE LIGNE OSM", "osrm-driving": "ROUTES OSM (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
+    "osm-route": "ITINÉRAIRES DE LIGNE OSM", "line-fix": "ITINÉRAIRE CORRIGÉ (ROUTES OSM)", "osrm-driving": "ROUTES OSM (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
     "brouter-rail": "VOIES FERRÉES OSM (BROUTER)", straight: "LIGNE DIRECTE", water: "LIGNE DIRECTE SUR LE LAC",
   };
 

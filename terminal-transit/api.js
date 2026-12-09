@@ -578,6 +578,7 @@
     // Terminus poles often sit in a bus station off the mapped way; one stop in ~7 may be mapped off-route.
     const hits = [], last = pts.length - 1, maxSkip = Math.max(1, Math.floor(pts.length * 0.15));
     let from = 0, prevAt = 0, prevPt = null, cost = 0, skipped = 0;
+    const skips = [];
     for (let s = 0; s < pts.length; s++) {
       const q = xy(pts[s]), lim = s === 0 || s === last ? Math.max(250, 2 * tol) : tol;
       let best = null;
@@ -588,14 +589,50 @@
         const h = proj(q, i);
         if (h.at >= prevAt && h.d <= lim && (!best || h.d < best.d)) best = h;
       }
-      if (!best && s > 0 && s < last && ++skipped <= maxSkip) { cost += tol; continue; }
+      if (!best && s > 0 && s < last && ++skipped <= maxSkip) { cost += tol; skips.push(s); continue; }
       if (!best || (prevPt && best.at - prevAt > 3 * mdist(prevPt, pts[s]) + 1500)) return null;
-      cost += best.d; hits.push(best); prevAt = best.at; prevPt = pts[s]; from = best.i;
+      cost += best.d; best.s = s; hits.push(best); prevAt = best.at; prevPt = pts[s]; from = best.i;
     }
     const a = hits[0], z = hits[hits.length - 1];
     if (z.at - a.at < 1 || rl.gaps.some((g) => g > a.i && g <= z.i)) return null;
     const pt = (h) => { const p = line[h.i], q = line[h.i + 1]; return [+(p[0] + (q[0] - p[0]) * h.t).toFixed(6), +(p[1] + (q[1] - p[1]) * h.t).toFixed(6)]; };
-    return { coords: [pt(a), ...line.slice(a.i + 1, z.i + 1), pt(z)], cost: cost / pts.length, m: z.at - a.at };
+    hits.forEach((h) => { h.p = pt(h); h.k = h.i - a.i; });
+    return { coords: [pt(a), ...line.slice(a.i + 1, z.i + 1), pt(z)], cost: cost / pts.length, m: z.at - a.at, hits, skips };
+  }
+  // A timetable stop far from the mapped way is a detour missing from the relation (e.g. a village loop):
+  // route just that stretch through the stop. Poles within ~300 m are left on the mapped way.
+  async function addDetours(f, pts) {
+    const far = f.skips.filter((s) => f.coords.every((c) => mdist(c, pts[s]) > 300));
+    if (!far.length) return f;
+    let coords = f.coords;
+    const spans = [];
+    far.forEach((s) => {
+      const p = f.hits.filter((h) => h.s < s).pop(), n = f.hits.find((h) => h.s > s), o = spans[spans.length - 1];
+      if (o && o.p === p) o.stops.push(pts[s]); else spans.push({ p, n, stops: [pts[s]] });
+    });
+    for (const { p, n, stops } of spans.reverse()) {
+      const wp = [p.p, ...stops, n.p];
+      const d = await getJSON(`${OSRM.road}${wp.map((q) => `${q[1]},${q[0]}`).join(";")}?overview=full&geometries=geojson`, 20000);
+      if (d.code !== "Ok") throw new Error(d.code || "osrm");
+      const r = d.routes[0].geometry.coordinates.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]);
+      coords = [...coords.slice(0, p.k + 1), ...r, ...coords.slice(n.k + 1)];
+    }
+    return { ...f, coords, m: coords.slice(1).reduce((m, q, i) => m + mdist(coords[i], q), 0) };
+  }
+  // A mapped route that stops short of a terminus pole (bus station bays, turning loops) is extended along
+  // the street to it, so every trace runs terminus to terminus; implausible detours are not added.
+  async function extendEnds(f, pts) {
+    let coords = f.coords;
+    const leg = async (a, b) => {
+      const gap = mdist(a, b);
+      if (gap <= 60) return null;
+      const d = await getJSON(`${OSRM.road}${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`, 20000);
+      return d.code === "Ok" && d.routes[0].distance <= 3 * gap + 300 ? d.routes[0].geometry.coordinates.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]) : null;
+    };
+    const head = await leg(pts[0], coords[0]), tail = await leg(coords[coords.length - 1], pts[pts.length - 1]);
+    if (!head && !tail) return f;
+    coords = [...(head ? head.slice(0, -1) : []), ...coords, ...(tail ? tail.slice(1) : [])];
+    return { ...f, coords, m: coords.slice(1).reduce((m, q, i) => m + mdist(coords[i], q), 0) };
   }
   async function osmShape(kind, ref, pts) {
     const b = pts.reduce((o, [la, lo]) => [Math.min(o[0], la), Math.min(o[1], lo), Math.max(o[2], la), Math.max(o[3], lo)], [90, 180, -90, -180]);
@@ -609,6 +646,10 @@
     const [lines] = await cached(`osmrel:${kind}:${ref}:${bb.join(",")}`, 7 * 86400, async () => (await overpass(q)).elements.map(relLine).filter((l) => l.c.length > 1));
     let best = null;
     lines.forEach((l) => { const f = fitLine(l, pts, kind === "train" ? 150 : 90); if (f && (!best || f.cost < best.cost)) best = f; });
+    if (best && kind !== "train") {
+      try { best = await addDetours(best, pts); } catch { /* keep the mapped way */ }
+      try { best = await extendEnds(best, pts); } catch { /* keep the mapped way */ }
+    }
     return best && { coords: best.coords, source: "osm-route", m: Math.round(best.m) };
   }
 
@@ -632,8 +673,44 @@
     return out;
   }
 
-  async function routeShape(mode, pts, kind, ref) {
+  // Rider-confirmed corrections where a community-mapped relation takes a detour the bus does not drive.
+  // A fix applies to one direction only: a stop pair in travel order is routed through `via` points, and
+  // `move` puts a stop on the road the bus serves. [lat, lon, heading] makes OSRM pick the right carriageway.
+  const ROUTE_FIXES = {
+    "bus:811": [ // Nyon, gare → Gland, gare nord: stays on Route de Lausanne / Route Suisse, then Av. du Mont-Blanc and Route de Begnins
+      { from: [46.393013, 6.254125], to: [46.398669, 6.257332], move: [46.39744, 6.25978, 40] }, // Abériaux → Prangins, hôpital (Route de Lausanne stop)
+      { from: [46.415876, 6.271921], to: [46.420087, 6.268902], via: [[46.419578, 6.265199, 305], [46.421042, 6.264796, 113]] }, // Mont Blanc sud → gare nord
+    ],
+  };
+  const near = (p, q, m = 60) => mdist(p, q) <= m;
+  // Routes only the corrected stretch through OSRM; the stops before and after keep the line's mapped itinerary.
+  async function fixedShape(kind, ref, pts) {
+    const fixes = ROUTE_FIXES[`${kind}:${ref}`];
+    if (!fixes) return null;
+    const wp = pts.map((p) => [p]), hits = [];
+    for (let i = 1; i < pts.length; i++) fixes.forEach((f) => {
+      if (!near(pts[i - 1], f.from) || !near(pts[i], f.to)) return;
+      hits.push(i);
+      wp[i] = [...(f.via || []), f.move || pts[i]];
+    });
+    if (!hits.length) return null;
+    const s = Math.min(...hits) - 1, e = Math.max(...hits), mid = wp.slice(s, e + 1).flat();
+    const url = `${OSRM.road}${mid.map((p) => `${p[1]},${p[0]}`).join(";")}?overview=full&geometries=geojson&bearings=${mid.map((p) => (p.length > 2 ? `${p[2]},50` : "")).join(";")}`;
+    const d = await getJSON(url, 20000);
+    if (d.code !== "Ok") throw new Error(d.code || "osrm");
+    const parts = [
+      s > 0 ? await routeShape("road", pts.slice(0, s + 1), kind, ref, false) : null,
+      { coords: d.routes[0].geometry.coordinates.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]), m: d.routes[0].distance },
+      e < pts.length - 1 ? await routeShape("road", pts.slice(e), kind, ref, false) : null,
+    ].filter(Boolean);
+    const coords = parts.reduce((all, p) => all.concat(all.length ? p.coords.slice(1) : p.coords), []);
+    const out = { coords, source: "line-fix", m: Math.round(parts.reduce((m, p) => m + (p.m || 0), 0)) };
+    return parts.some((p) => p.retry) ? { ...out, retry: true } : out;
+  }
+
+  async function routeShape(mode, pts, kind, ref, fix = true) {
     let retry = false;
+    if (fix && mode === "road" && ref) { try { const r = await fixedShape(kind, ref, pts); if (r) return r; } catch { /* mapped itinerary */ } }
     if (ref && OSM_ROUTES[kind]) {
       try { const r = await osmShape(kind, ref, pts); if (r) return r; } catch { retry = true; }
     }
@@ -667,7 +744,7 @@
       return { status: 400, body: { error: "mode and 2-80 pts required" } };
     }
     try {
-      const key = `shape2:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
+      const key = `shape3:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
       const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
       // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
       if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }
