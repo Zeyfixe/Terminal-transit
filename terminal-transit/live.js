@@ -170,17 +170,23 @@
     if (!map) return;
     const now = Date.now(), b = map.getBounds().pad(0.15), all = map.getZoom() >= DETAIL_ZOOM, out = [], ends = new Set();
     const S = b.getSouth(), N = b.getNorth(), W = b.getWest(), E = b.getEast();
+    const later = new Map();
     store.forEach((r, k) => {
       const v = TT.vehicleAt(r.pl, now);
+      r.later = false;
       if (v.state === "done") { if (!(sel && sel.run === k)) store.delete(k); return; }
       ends.add(r.d.to);
+      const far = v.state === "before" && v.ex[0] - now > AHEAD_MS;
       // The selected line stays on the map whatever the zoom or view, so a fly-to never drops it.
-      if (sel && r.line === sel.line && (k === sel.run || v.state !== "before" || v.ex[0] - now <= AHEAD_MS)) { out.push(r); return; }
-      if (v.state === "before" && v.ex[0] - now > AHEAD_MS) return;
+      if (sel && r.line === sel.line && (k === sel.run || !far)) { r.later = far; out.push(r); return; }
       if (!all && !RAIL[r.d.type]) return;
       if (r.bb[2] < S || r.bb[0] > N || r.bb[3] < W || r.bb[1] > E) return;
+      // No run within the hour: keep the next run per line and direction so the line still shows (e.g. TUG 831 at night).
+      if (far) { const lk = `${r.line}|${r.d.to}`, o = later.get(lk); if (!o || r.d.expected < o.d.expected) later.set(lk, r); return; }
       out.push(r);
     });
+    const live = new Set(out.map((r) => r.line));
+    later.forEach((r) => { if (!live.has(r.line)) { r.later = true; out.push(r); } });
     // A run starts at a terminus when other runs end at that stop.
     out.forEach((r) => { r.term = ends.has(r.pl[0].station.name); });
     runs = out.sort((p, q) => p.d.expected - q.d.expected);
@@ -302,6 +308,7 @@
       const dash = detail && (r.leg.source === "straight" || r.leg.source === "water") ? "8 6" : null;
       const style = !has ? { color: C.route, weight: detail ? (train ? 3 : 2.25) : 1.75, opacity: train ? (detail ? 0.9 : 0.6) : 0.65, dashArray: dash }
         : on ? { color: C.sel, weight: 6, opacity: 1, dashArray: dash } : { color: C.route, weight: 1.5, opacity: 0.14, dashArray: dash };
+      if (r.later && !on) Object.assign(style, { weight: 1.5, opacity: has ? 0.12 : 0.5, dashArray: "2 5" });
       if (on) L.polyline(r.leg.coords, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
       // Route lines are inert: taps fall through to the map (stop hit test / close details).
       const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt", interactive: false }, style)).addTo(gRoutes);
@@ -380,7 +387,7 @@
     const z = map.getZoom(), cap = z >= 15 ? 6 : z >= 11 ? 2 : 0, mini = z < 9.5, vb = map.getBounds().pad(0.3), waitAt = new Map(), parked = new Set();
     runs.forEach((r) => {
       const v = vehState(r, now);
-      if (v.state !== "before" || !r.term || v.ex[0] - now >= WAIT_SHOW_MS) return;
+      if (r.later || v.state !== "before" || !r.term || v.ex[0] - now >= WAIT_SHOW_MS) return;
       const pk = `${r.line}|${r.pl[0].station.name}`;
       if (parked.has(pk)) return;
       parked.add(pk);
@@ -391,7 +398,7 @@
     runs.forEach((r) => {
       const v = vehState(r, now);
       const mine = !!(sel && sel.run === r.key);
-      const show = v.state === "moving" || (v.state === "before" && (mine || (r.term && v.ex[0] - now < WAIT_SHOW_MS)));
+      const show = !r.later && (v.state === "moving" || (v.state === "before" && (mine || (r.term && v.ex[0] - now < WAIT_SHOW_MS))));
       if (!show) return;
       let stack = 0, extra = 0;
       if (v.state === "before" && !mine) {
@@ -424,9 +431,10 @@
     });
     markers.forEach((m, k) => { if (!seen.has(k)) { m.remove(); markers.delete(k); } });
     if (cap) waiting = parked.size;
-    const lines = new Set(runs.map((r) => r.line)).size, ov = view.mode === "overview";
+    const lines = new Set(runs.filter((r) => !r.later).map((r) => r.line)).size, ov = view.mode === "overview";
+    const nLater = new Set(runs.filter((r) => r.later).map((r) => r.line)).size;
     if (!loading()) status(view.need && !view.ok ? `AUCUNE RÉPONSE DE LA SOURCE POUR CETTE ZONE · NOUVEL ESSAI DANS ${REFRESH_MS / 1000} S` :
-      `${ov ? "TRAINS · " : ""}${lines} LIGNE${lines > 1 ? "S" : ""} · ${moving} EN ROUTE${cap ? ` · ${waiting} AU TERMINUS` : ""} · ${view.ok} ${ov ? "GARES" : "ARRÊTS"} · HORAIRES ${view.at ? fmtTime.format(view.at) : "—"} · POSITIONS ESTIMÉES`, view.ok ? "live" : view.need ? "err" : "");
+      `${ov ? "TRAINS · " : ""}${lines} LIGNE${lines > 1 ? "S" : ""}${nLater ? ` (+${nLater} SANS COURSE DANS L'HEURE)` : ""} · ${moving} EN ROUTE${cap ? ` · ${waiting} AU TERMINUS` : ""} · ${view.ok} ${ov ? "GARES" : "ARRÊTS"} · HORAIRES ${view.at ? fmtTime.format(view.at) : "—"} · POSITIONS ESTIMÉES`, view.ok ? "live" : view.need ? "err" : "");
   }
 
   function choose(line, run) {
@@ -571,18 +579,23 @@
 
   // One history entry while a stop or trip detail is open, so back returns to the map.
   const liveClose = () => { sel = null; stopSel = null; clearTimeout(stopT); draw(); update(); panel(); if (lsheet) lsheet.snap("peek"); };
+  const dayFmt = new Intl.DateTimeFormat("fr-CH", { weekday: "short" });
+  const whenTxt = (t, now) => { const d = new Date(t); return `${d.toDateString() === new Date(now).toDateString() ? "" : `${dayFmt.format(d).replace(".", "").toUpperCase()} `}${fmtTime.format(d)}`; };
   function panel() {
     if (sel || stopSel) TT.layerOpen("live", liveClose); else TT.layerDone("live");
     const now = Date.now();
     if (stopSel) return stopPanel(now);
     if (!sel) {
-      const by = new Map();
-      runs.forEach((r) => { if (!by.has(r.line)) by.set(r.line, { r, dirs: new Set(), n: 0 }); const o = by.get(r.line); o.dirs.add(r.d.to); if (vehState(r, now).state === "moving") o.n++; });
+      const by = new Map(), lat = new Map();
+      runs.forEach((r) => { if (!r.later) return; const o = lat.get(r.line) || { r, dirs: new Set() }; o.dirs.add(r.d.to); if (r.d.expected < o.r.d.expected) o.r = r; lat.set(r.line, o); });
+      runs.forEach((r) => { if (r.later) return; if (!by.has(r.line)) by.set(r.line, { r, dirs: new Set(), n: 0 }); const o = by.get(r.line); o.dirs.add(r.d.to); if (vehState(r, now).state === "moving") o.n++; });
       const ORD = { train: 0, metro: 1, tram: 2, bus: 3, boat: 4, cable: 5 };
-      const list = [...by.values()].sort((p, q) => (ORD[p.r.d.type] ?? 9) - (ORD[q.r.d.type] ?? 9) || String(p.r.d.c).localeCompare(String(q.r.d.c)) || (parseInt(p.r.d.n, 10) || 9999) - (parseInt(q.r.d.n, 10) || 9999) || String(p.r.d.n).localeCompare(String(q.r.d.n)));
+      const ordr = (p, q) => (ORD[p.r.d.type] ?? 9) - (ORD[q.r.d.type] ?? 9) || String(p.r.d.c).localeCompare(String(q.r.d.c)) || (parseInt(p.r.d.n, 10) || 9999) - (parseInt(q.r.d.n, 10) || 9999) || String(p.r.d.n).localeCompare(String(q.r.d.n));
+      const list = [...by.values()].sort(ordr), lateList = [...lat.values()].sort(ordr);
+      const lateHtml = lateList.length ? `<div class="lp-hint lp-sub">SANS COURSE DANS L'HEURE · ${lateList.length} · PROCHAIN DÉPART</div><ul class="lp-lines lp-later">${lateList.map((o) => `<li><button type="button" data-line="${esc(o.r.line)}">${badgeHtml(o.r.d, true)}<span class="lp-dirs">${o.r.d.net && o.r.d.type !== "train" ? `${esc(o.r.d.net)} ` : ""}→ ${esc([...o.dirs].join(" / "))}</span><span class="lp-n">${esc(whenTxt(TT.expT(o.r.pl[0]) || o.r.d.expected, now))}</span></button></li>`).join("")}</ul>` : "";
       el.body.innerHTML = `<div class="bs-peek"><div class="bs-head lp-h">${view.mode === "overview" ? "TRAINS" : "LIGNES"} ACTIVES DANS LA ZONE · ${by.size}${loading() ? " · CHARGEMENT…" : ""}</div><div class="lp-hint">TOUCHEZ UNE LIGNE OU UN VÉHICULE · ${view.mode === "overview" ? `ZOOMEZ (${DETAIL_ZOOM}+) POUR LES BUS, TRAMS ET BATEAUX` : "DÉPLACEZ OU DÉZOOMEZ POUR UNE AUTRE ZONE"}</div></div>` +
-        (by.size ? `<ul class="lp-lines">${list.slice(0, 160).map((o) => `<li><button type="button" data-line="${esc(o.r.line)}">${badgeHtml(o.r.d, true)}<span class="lp-dirs">→ ${esc([...o.dirs].join(" / "))}</span><span class="lp-n">${o.n ? `${o.n} EN ROUTE` : "AU TERMINUS"}</span></button></li>`).join("")}</ul>`
-          : `<div class="lp-empty">${loading() ? "CHARGEMENT…" : view.need && !view.ok ? "LA SOURCE N'A PAS RÉPONDU · NOUVEL ESSAI AUTOMATIQUE" : view.at ? (view.need ? "AUCUNE COURSE DANS L'HEURE DANS CETTE ZONE" : "AUCUNE GARE PRINCIPALE DANS CETTE ZONE · ZOOMEZ POUR TOUS LES ARRÊTS") : "CHARGEMENT…"}</div>`);
+        (by.size ? `<ul class="lp-lines">${list.slice(0, 160).map((o) => `<li><button type="button" data-line="${esc(o.r.line)}">${badgeHtml(o.r.d, true)}<span class="lp-dirs">${o.r.d.net && o.r.d.type !== "train" ? `${esc(o.r.d.net)} ` : ""}→ ${esc([...o.dirs].join(" / "))}</span><span class="lp-n">${o.n ? `${o.n} EN ROUTE` : "AU TERMINUS"}</span></button></li>`).join("")}</ul>`
+          : `<div class="lp-empty">${loading() ? "CHARGEMENT…" : view.need && !view.ok ? "LA SOURCE N'A PAS RÉPONDU · NOUVEL ESSAI AUTOMATIQUE" : view.at ? (view.need ? "AUCUNE COURSE DANS L'HEURE DANS CETTE ZONE" : "AUCUNE GARE PRINCIPALE DANS CETTE ZONE · ZOOMEZ POUR TOUS LES ARRÊTS") : "CHARGEMENT…"}</div>`) + lateHtml;
       panel.lastRun = null;
       if (lsheet) lsheet.refresh();
       return;

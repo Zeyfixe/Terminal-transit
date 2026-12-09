@@ -348,6 +348,9 @@ html.maplock,html.maplock body{overflow:hidden}
 .mapnote.warn{color:var(--warn)}
 .maptiles{color:var(--dim)}
 .maplegend .lg-direct{border-top:3px dashed var(--text)}
+.maplegend .lg-later{border-top:2px dotted var(--text);opacity:.6}
+.livepanel .lp-hint.lp-sub{padding:12px 14px 6px;border-top:1px solid var(--border)}
+.lp-later .lp-n{color:var(--text-muted)}
 
 /* ---------- 3D vehicle marker ---------- */
 .vmark{background:none;border:0}

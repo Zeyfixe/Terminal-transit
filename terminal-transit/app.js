@@ -54,7 +54,7 @@
     TPF: "TPF", LEX: "LÉMAN EXPRESS", TAC: "TAC", MGB: "MGB", RA: "RA",
   };
   const NETWORKS = {
-    "PAG:831": "TUG", "PAG:832": "TUG", "PAG:833": "TUG", "PAG:820": "TPN",
+    "PAG:831": "TUG", "PAG:820": "TPN",
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`SBB:L${n}`, "LÉMAN EXPRESS"])),
   };
 
