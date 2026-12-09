@@ -328,8 +328,18 @@
         taps.forEach((t) => L.circleMarker([t.coordinate.x, t.coordinate.y], { radius: HIT, stroke: false, fillOpacity: 0 }).on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(t); }).addTo(gStops));
       } else if (!has) pl.bringToBack();
     });
-    tapStops = view.stops.concat(selTaps);
-    view.stops.forEach((st) => {
+    // Every stop served by a drawn line, not only the sampled zone stops, is shown and tappable.
+    const known = new Set(view.stops.concat(selTaps).map((s) => s.name)), vb = map.getBounds().pad(0.25), lineStops = [];
+    ordered.forEach((r) => {
+      const ids = new Map(r.pl.map((p) => [p.station.name, p.station.id]));
+      r.leg.stops.forEach((p) => {
+        if (!p.name || known.has(p.name) || !vb.contains(p.ll)) return;
+        known.add(p.name);
+        lineStops.push({ id: ids.get(p.name) || "", name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] }, icon: r.d.type === "train" ? "train" : "" });
+      });
+    });
+    tapStops = view.stops.concat(selTaps, lineStops);
+    view.stops.concat(lineStops).forEach((st) => {
       const ll = [st.coordinate.x, st.coordinate.y];
       L.circleMarker(ll, { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8, interactive: false }).addTo(gHome);
       // Invisible finger-sized target (the drawn dot stays small): tap near a stop for its departures.
@@ -481,7 +491,7 @@
   // ---------- Stop sheet: tap a stop for its next departures, delays and disruptions ----------
   let stopSel = null, stopT = 0, tapStops = [], selTaps = [];
   // Tap radius in screen pixels: a fingertip (~44 px) on touch screens, smaller with a mouse.
-  const HIT = matchMedia("(pointer: coarse)").matches ? 22 : 14;
+  const HIT = matchMedia("(pointer: coarse)").matches ? 26 : 16;
   // Opens the stop closest to a tap, so neighbouring targets that overlap resolve to the nearer stop.
   // Where the finger or pointer actually landed (marker events report the marker's own position).
   function tapLL(e) {
@@ -522,7 +532,11 @@
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       if (stopSel !== s) return;
       const now = Date.now();
-      s.deps = TT.normalize(j.stationboard).filter((d) => TT.pending(d, now)).sort((a, b) => a.expected - b.expected).slice(0, 24);
+      const all = TT.normalize(j.stationboard).filter((d) => TT.pending(d, now)).sort((a, b) => a.expected - b.expected);
+      const ORD = { train: 0, metro: 1, tram: 2, bus: 3, boat: 4, cable: 5 }, lines = new Map();
+      all.forEach((d) => { const k = `${d.type}|${d.c}|${d.n}`; if (!lines.has(k)) lines.set(k, d); });
+      s.lines = [...lines.values()].sort((p, q) => (ORD[p.type] ?? 9) - (ORD[q.type] ?? 9) || String(p.c).localeCompare(String(q.c)) || (parseInt(p.n, 10) || 9999) - (parseInt(q.n, 10) || 9999) || String(p.n).localeCompare(String(q.n)));
+      s.deps = all.slice(0, 40);
       if (j.stops && j.stops[0] && j.stops[0].name) s.st.name = j.stops[0].name;
       Object.assign(s, { err: "", stale: !!j.stale, at: now });
     } catch (e) {
@@ -577,7 +591,7 @@
       }).join("")}</ul>`;
     el.body.innerHTML = `<div class="bs-peek"><div class="bs-head lp-top"><span class="lp-title"><span class="mi">${TT.ICONS[/,/.test(s.st.name) && !isHub(s.st) ? "bus" : "train"] || ""}</span><span class="sdest">${esc(s.st.name)}</span></span><button type="button" class="lp-x" data-act="stop-close" aria-label="Fermer l'arrêt">×</button></div>
       <div class="lp-meta">ARRÊT · PROCHAINS DÉPARTS${meta ? ` · ${esc(meta)}` : ""}${s.busy && s.deps ? " · MISE À JOUR…" : ""}${s.err && s.deps ? ` · MISE À JOUR ÉCHOUÉE` : ""}</div></div>
-      ${dis}${list}
+      ${s.lines && s.lines.length ? `<div class="sp-lines"><span>LIGNES · ${s.lines.length}</span>${s.lines.map((d) => badgeHtml(d, true)).join("")}</div>` : ""}${dis}${list}
       <div class="lp-src sp-src">TEMPS RÉEL TRANSPORT.OPENDATA.CH${s.stale ? " (CACHE)" : ""} · PERTURBATIONS SEARCH.CH (CFF HAFAS) · TOUCHEZ UN DÉPART POUR SES ARRÊTS</div>`;
     if (lsheet) lsheet.refresh();
   }
