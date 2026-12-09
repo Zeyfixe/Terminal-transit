@@ -666,9 +666,36 @@
   }
 
   // ---------- trip preview sheet (Départs) ----------
+  // Back button / hardware back: every open sheet is one history entry; back closes the topmost one.
+  const layers = [], layerQ = [];
+  let popSkip = 0;
+  function layerOpen(id, close) {
+    if (layers.some((l) => l.id === id)) return;
+    layers.push({ id, close });
+    if (popSkip) layerQ.push(id); else history.pushState({ ttLayer: id }, "");
+  }
+  // Closed from the UI (X, outside tap, swipe): drop its history entry and close any layer opened above it.
+  function layerDone(id) {
+    const i = layers.findIndex((l) => l.id === id);
+    if (i < 0) return;
+    const gone = layers.splice(i), q = gone.filter((l) => layerQ.includes(l.id)).length;
+    gone.slice(1).reverse().forEach((l) => l.close());
+    gone.forEach((l) => { const k = layerQ.indexOf(l.id); if (k >= 0) layerQ.splice(k, 1); });
+    const n = gone.length - q;
+    if (n > 0) { popSkip++; history.go(-n); }
+  }
+  window.addEventListener("popstate", () => {
+    if (popSkip) {
+      if (--popSkip === 0) layerQ.splice(0).forEach((id) => history.pushState({ ttLayer: id }, ""));
+      return;
+    }
+    const l = layers.pop();
+    if (l) l.close();
+  });
+
   const sh = {
     modal: $("#tripSheet"), title: $("#sheetTitle"), meta: $("#sheetMeta"), stops: $("#sheetStops"),
-    close: $("#sheetClose"), info: $("#sheetInfo"), map: $("#sheetMap"), note: $("#sheetNote"), live: $("#sheetLive"),
+    close: $("#sheetClose"), grip: $("#sheetGrip"), panel: $("#tripSheet .sheetpanel"), info: $("#sheetInfo"), map: $("#sheetMap"), note: $("#sheetNote"), live: $("#sheetLive"),
   };
   let sheetDep = null, sheetFocus = null;
   const delayTag = (dl) => dl == null ? "" : dl > 0 ? `<span class="sdl late">+${dl} MIN</span>` : `<span class="sdl ok">À L'HEURE</span>`;
@@ -801,6 +828,7 @@
     loadTrip.scrolled = false;
     sheetFocus = document.activeElement;
     renderSheet();
+    if (sh.modal.hidden) layerOpen("sheet", closeSheet);
     sh.modal.hidden = false;
     document.body.classList.add("noscroll");
     sh.stops.scrollTop = 0;
@@ -815,6 +843,8 @@
   function closeSheet() {
     if (sh.modal.hidden) return;
     sh.modal.hidden = true;
+    sh.panel.style.transform = "";
+    layerDone("sheet");
     sheetDep = null;
     clearInterval(sheetTimer);
     document.body.classList.remove("noscroll");
@@ -829,6 +859,33 @@
     if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); r.click(); }
   });
   sh.close.addEventListener("click", closeSheet);
+  sh.grip.addEventListener("click", () => { if (!sheetSwiped) closeSheet(); });
+  // Swipe the sheet down by its handle or header to close it.
+  let sheetDrag = null, sheetSwiped = false;
+  sh.panel.addEventListener("pointerdown", (e) => {
+    if (e.button > 0 || !e.target.closest(".sheet-grip, .maphead") || e.target.closest("button:not(.sheet-grip), a")) return;
+    sheetDrag = { y: e.clientY, t: performance.now(), id: e.pointerId, moved: false };
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
+    const dy = Math.max(0, e.clientY - sheetDrag.y);
+    if (!sheetDrag.moved && dy < 6) return;
+    sheetDrag.moved = true;
+    sh.panel.style.transition = "none";
+    sh.panel.style.transform = `translateY(${dy}px)`;
+  });
+  const sheetUp = (e) => {
+    if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
+    const d = sheetDrag, dy = e.clientY - d.y, v = dy / Math.max(1, performance.now() - d.t);
+    sheetDrag = null;
+    sh.panel.style.transition = "";
+    if (!d.moved) return;
+    sheetSwiped = true; setTimeout(() => { sheetSwiped = false; }, 0);
+    if (e.type === "pointerup" && (dy > 110 || (dy > 30 && v > 0.5))) closeSheet();
+    else sh.panel.style.transform = "";
+  };
+  window.addEventListener("pointerup", sheetUp);
+  window.addEventListener("pointercancel", sheetUp);
   sh.modal.addEventListener("click", (e) => { if (e.target === sh.modal) closeSheet(); });
   sh.map.addEventListener("click", () => { const c = sheetDep && sheetConn(sheetDep); if (c && window.TTMap) window.TTMap.open(c); });
   document.addEventListener("keydown", (e) => {
@@ -918,5 +975,5 @@
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
   window.TT = { opStyle, opColor, occTag, infoHtml, getInfo, infoCached, esc, badge, ICONS, fmtTime, parseIso, countdown, notify, getPosition, ipPosition, nearbyStations, GEO_ERRORS, STATION_GROUPS, OPERATORS,
-    state, pending, lineKey, openSheet, infoQ, vehicle, MODE_LABEL, connOf, tripQ, vehicleAt, expT, normalize };
+    state, pending, lineKey, openSheet, infoQ, vehicle, MODE_LABEL, connOf, tripQ, vehicleAt, expT, normalize, layerOpen, layerDone };
 })();

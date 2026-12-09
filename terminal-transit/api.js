@@ -660,16 +660,17 @@
   async function brouterLine(wp) {
     try { return await brouter(wp); } catch { if (wp.length < 3) throw new Error("brouter"); }
     const out = [];
-    let ok = 0;
+    let ok = 0, gaps = 0;
     const add = (c) => out.push(...(out.length ? c.slice(1) : c));
     for (let i = 0; i < wp.length - 1; i += 5) {
       const ch = wp.slice(i, i + 6);
       try { add(await brouter(ch)); ok++; continue; } catch { /* stop by stop */ }
       for (let j = 0; j < ch.length - 1; j++) {
-        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch { add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); }
+        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch { add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); gaps++; }
       }
     }
     if (!ok) throw new Error("brouter");
+    out.gaps = gaps;
     return out;
   }
 
@@ -692,10 +693,13 @@
     }
     const line = coords.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]);
     const len = (arr) => arr.slice(1).reduce((s, b, i) => s + dist({ x: arr[i][0], y: arr[i][1] }, { x: b[0], y: b[1] }), 0);
-    const direct = len(pts), length = len(line);
+    const direct = len(pts), length = len(line), gaps = coords.gaps || 0;
     // reject implausible detours (e.g. a snap to the wrong network)
     if (line.length < 2 || (direct > 0 && length > 3 * direct + 2000)) throw new Error("implausible geometry");
-    return retry ? { coords: line, source, m: Math.round(length), retry } : { coords: line, source, m: Math.round(length) };
+    const out = { coords: line, source, m: Math.round(length) };
+    if (gaps) out.gaps = gaps;
+    if (retry) out.retry = true;
+    return out;
   }
 
   async function shape(q) {
@@ -708,7 +712,7 @@
       return { status: 400, body: { error: "mode and 2-80 pts required" } };
     }
     try {
-      const key = `shape4:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
+      const key = `shape5:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
       const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
       // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
       if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }

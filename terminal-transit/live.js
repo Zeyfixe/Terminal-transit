@@ -303,10 +303,8 @@
       const style = !has ? { color: C.route, weight: detail ? (train ? 3 : 2.25) : 1.75, opacity: train ? (detail ? 0.9 : 0.6) : 0.65, dashArray: dash }
         : on ? { color: C.sel, weight: 6, opacity: 1, dashArray: dash } : { color: C.route, weight: 1.5, opacity: 0.14, dashArray: dash };
       if (on) L.polyline(r.leg.coords, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
-      const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt" }, style)).addTo(gRoutes);
-      L.polyline(r.leg.coords, { color: C.bg, opacity: 0, weight: 16 })
-        .on("click", (e) => { L.DomEvent.stop(e); if (!tapStop(e.latlng)) choose(r.line, null); })
-        .bindTooltip(`${esc(label(r.d))} → ${esc(r.d.to)}`, { sticky: true, className: "maptip" }).addTo(gRoutes);
+      // Route lines are inert: taps fall through to the map (stop hit test / close details).
+      const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt", interactive: false }, style)).addTo(gRoutes);
       if (on) {
         const run = runs.find((x) => x.key === sel.run && x.line === r.line && x.d.to === r.d.to && within(x.leg, r.leg)) || r;
         // Part already travelled by the selected run: grey trail (updated in update()) and grey stops.
@@ -335,7 +333,13 @@
     const ss = stopSel && stopSel.st.coordinate;
     if (ss && ss.x != null) L.circleMarker([ss.x, ss.y], { radius: 7, color: C.sel, weight: 3, fillColor: C.bg, fillOpacity: 1, interactive: false }).addTo(gHome);
     const srcs = [...new Set(runs.map((r) => M.SRC[r.leg.source] || r.leg.source))];
-    el.note.textContent = detail ? (srcs.length ? `TRACÉS : ${srcs.join(" · ")}` : "") : "TRACÉS SIMPLIFIÉS (LIGNES DROITES ENTRE ARRÊTS) EN VUE NATIONALE";
+    // Name every line whose trace is not a line-specific route instead of hiding the gap.
+    const gapOf = (l) => l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
+    const gaps = {};
+    runs.forEach((r) => { const g = gapOf(r.leg); if (g) (gaps[g] = gaps[g] || new Set()).add(label(r.d)); });
+    const gapTxt = Object.entries(gaps).map(([g, s]) => `${g} : ${[...s].slice(0, 10).join(", ")}${s.size > 10 ? ` +${s.size - 10}` : ""}`).join(" · ");
+    el.note.textContent = detail ? [srcs.length ? `TRACÉS : ${srcs.join(" · ")}` : "", gapTxt ? `LACUNES — ${gapTxt}` : "", "AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)"].filter(Boolean).join(" · ")
+      : "TRACÉS SIMPLIFIÉS (LIGNES DROITES ENTRE ARRÊTS) EN VUE NATIONALE";
     const fresh = view.from ? ` · HORAIRES LUS ${fmtTime.format(view.from)}${view.to - view.from > 60000 ? `–${fmtTime.format(view.to)}` : ""}` : "";
     const cov = detail
       ? `COUVERTURE : TOUS MODES, LIGNES AU DÉPART DE ${view.ok} ARRÊTS DE LA ZONE (≤ ${TILE_STOPS} PAR CARREAU DE ~5 KM, ≤ ${MAX_DETAIL} AU TOTAL)`
@@ -403,7 +407,7 @@
       if (!m || m.st !== v.state || m.stack !== sid) {
         if (m) m.remove();
         m = L.marker(p.ll, { icon: vehIcon(r, v.state, stack, extra, mini && !(sel && sel.line === r.line)), keyboard: true, title: `${label(r.d)} → ${r.d.to} · position estimée` })
-          .on("click", (e) => { L.DomEvent.stop(e); choose(r.line, r.key); }).addTo(gVeh);
+          .on("click", (e) => { L.DomEvent.stop(e); if (!tapStop(map.mouseEventToLatLng(e.originalEvent))) choose(r.line, r.key); }).addTo(gVeh);
         m.st = v.state; m.stack = sid;
         markers.set(r.key, m);
       } else m.setLatLng(p.ll);
@@ -565,7 +569,10 @@
     if (lsheet) lsheet.refresh();
   }
 
+  // One history entry while a stop or trip detail is open, so back returns to the map.
+  const liveClose = () => { sel = null; stopSel = null; clearTimeout(stopT); draw(); update(); panel(); if (lsheet) lsheet.snap("peek"); };
   function panel() {
+    if (sel || stopSel) TT.layerOpen("live", liveClose); else TT.layerDone("live");
     const now = Date.now();
     if (stopSel) return stopPanel(now);
     if (!sel) {
@@ -650,7 +657,7 @@
     } });
     new Me().addTo(map);
     map.createPane("me").style.zIndex = 650;
-    lsheet = M.sheet(el.panel);
+    lsheet = M.sheet(el.panel, { peekDismiss: true, onDismiss: () => { if (sel || stopSel) liveClose(); } });
     map.attributionControl.setPrefix(false);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, className: "tt-dark",

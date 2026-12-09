@@ -1,6 +1,6 @@
 // Network-first for the app's own files, so updates show immediately; the cached copy opens the app offline.
 // Timetable and map requests (other origins) are never cached.
-const CACHE = "tt-shell-v2";
+const CACHE = "tt-shell-v3";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())

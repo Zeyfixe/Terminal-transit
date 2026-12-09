@@ -59,8 +59,8 @@
   const t = (ts, delay) => ts ? ts * 1000 + (typeof delay === "number" ? delay * 60000 : 0) : null;
   const GEOM = { bus: "road", tram: "road", train: "rail", metro: "rail", cable: "rail", boat: null };
   const SRC = {
-    "osm-route": "ITINÉRAIRES DE LIGNE OSM", "osrm-driving": "ROUTES OSM (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
-    "brouter-rail": "VOIES FERRÉES OSM (BROUTER)", straight: "LIGNE DIRECTE", water: "LIGNE DIRECTE SUR LE LAC",
+    "osm-route": "ITINÉRAIRE DE LIGNE OSM (NON OFFICIEL)", "osrm-driving": "ROUTAGE ROUTIER ESTIMÉ (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
+    "brouter-rail": "ROUTAGE FERROVIAIRE ESTIMÉ (BROUTER)", straight: "SANS GÉOMÉTRIE (LIGNE DIRECTE)", water: "SANS GÉOMÉTRIE (LIGNE DIRECTE SUR LE LAC)",
   };
 
   // Legs with their stops [{ll, t, name, kind}] in travel order.
@@ -181,7 +181,7 @@
 
   const wide = () => matchMedia("(min-width: 821px)").matches;
   // Bottom sheet (SBB/CFF app style): drag the grip or header between peek, half and full; tap the grip to toggle.
-  function sheet(root) {
+  function sheet(root, opts = {}) {
     const grip = root.querySelector(".bs-grip"), host = root.parentElement;
     let cur = "peek", drag = null, swallow = false;
     const sizes = () => {
@@ -198,7 +198,7 @@
     const end = () => { drag = null; root.classList.remove("dragging"); };
     root.addEventListener("pointerdown", (e) => {
       if (e.button > 0 || !e.target.closest(".bs-grip, .bs-head, .bs-status") || e.target.closest("button:not(.bs-grip), a")) return;
-      drag = { y: e.clientY, h: root.offsetHeight, t: performance.now(), moved: false, id: e.pointerId };
+      drag = { y: e.clientY, h: root.offsetHeight, t: performance.now(), moved: false, id: e.pointerId, from: cur };
     });
     window.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -219,6 +219,8 @@
       if (v < -0.4) name = order.find((k) => s[k] > h + 8) || "full";
       else if (v > 0.4) name = [...order].reverse().find((k) => s[k] < h - 8) || "peek";
       snap(name);
+      // Swipe down below the collapsed sheet (or, with peekDismiss, down to it): close the details.
+      if (opts.onDismiss && e.clientY > d.y && (h < s.peek - 8 || (d.from === "peek" && (v > 0.3 || e.clientY - d.y > 40)) || (opts.peekDismiss && name === "peek"))) opts.onDismiss();
     });
     window.addEventListener("pointercancel", () => { if (drag) { end(); snap(cur); } });
     grip.addEventListener("click", () => { if (!swallow) toggle(); });
@@ -240,7 +242,7 @@
         : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
       const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
       const d = await res.json();
-      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; }
+      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; }
     } catch { /* keep straight fallback */ }
   }
 
@@ -263,6 +265,7 @@
     stop();
     el.modal.hidden = true;
     document.documentElement.classList.remove("maplock");
+    if (window.TT) TT.layerDone("map");
     if (lastFocus) lastFocus.focus();
   }
 
@@ -301,9 +304,10 @@
       const b = badge(s.journey);
       return `${vehicle(b.type, "")}<span class="badge ${b.type}"${TT.opStyle(b)}><span class="c">${esc(b.c)}</span>${b.n ? `<span class="n">${esc(b.n)}</span>` : ""}</span>`;
     }).join('<span class="sep">›</span>') + (lastJ && lastJ.journey.to ? `<span class="sdest">→ ${esc(lastJ.journey.to)}</span>` : "");
+    if (el.modal.hidden && window.TT) TT.layerOpen("map", close);
     el.modal.hidden = false;
     document.documentElement.classList.add("maplock");
-    if (!mSheet) mSheet = sheet(el.sheet);
+    if (!mSheet) mSheet = sheet(el.sheet, { onDismiss: close });
     if (!c.reopen) { el.stops.innerHTML = ""; el.stopsNote.textContent = ""; mSheet.snap(wide() ? "full" : "peek"); }
     el.close.focus();
     showMsg("CHARGEMENT DE LA CARTE…");
@@ -344,10 +348,10 @@
       const used = [];
       legs.forEach((l) => {
         const who = l.walk ? "MARCHE" : `${l.b.c}${l.b.n ? " " + l.b.n : ""}`;
-        used.push(`${who}: ${SRC[l.source] || l.source}`);
+        used.push(`${who}: ${SRC[l.source] || l.source}${l.gaps ? ` · INCOMPLET (${l.gaps} TRONÇON${l.gaps > 1 ? "S" : ""} SANS VOIE)` : ""}`);
       });
-      el.note.textContent = [...new Set(used)].join(" · ");
-      const approx = legs.some((l) => !l.walk && (l.source === "straight"));
+      el.note.textContent = [...new Set(used)].join(" · ") + " · AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)";
+      const approx = legs.some((l) => !l.walk && (l.source === "straight" || l.source === "water" || l.gaps));
       el.note.classList.toggle("warn", approx);
     };
     draw();
