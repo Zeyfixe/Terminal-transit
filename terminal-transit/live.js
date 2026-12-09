@@ -56,6 +56,10 @@
 
   const wide = () => matchMedia("(min-width: 821px)").matches;
   const isHub = (st) => !/,/.test(st.name) || /, gare\b/i.test(st.name);
+  // Bus stops at a station ("X, gare sud") start the local lines; ranked by distance alone they lose to
+  // nearer minor stops and their lines (e.g. Gland 831) never reach the map.
+  const GROUPED = new Set(TT.STATION_GROUPS.flatMap((g) => g.ids));
+  const isInterchange = (st) => /, gare\b/i.test(st.name) || GROUPED.has(st.id);
   const RAIL = { train: 1, metro: 1 };
 
   // Swiss rail hubs [id, name, lat, lon] (transport.opendata.ch): their train boards make the national view.
@@ -112,7 +116,7 @@
         } catch { /* sample point skipped */ }
       });
       if (!ok) { tiles.delete(k); return []; }
-      const prio = (st) => (st.icon === "train" ? -20 : st.icon === "ship" ? -10 : 0) + st.rank - (isHub(st) ? 3 : 0);
+      const prio = (st) => (st.icon === "train" ? -20 : st.icon === "ship" ? -10 : 0) + st.rank - (isHub(st) ? 3 : 0) - (isInterchange(st) ? 9 : 0);
       return [...found.values()].sort((p, q) => prio(p) - prio(q)).slice(0, TILE_STOPS);
     })());
     return tiles.get(k);
