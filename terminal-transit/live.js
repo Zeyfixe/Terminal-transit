@@ -313,12 +313,14 @@
         if (!trail || sel.run === run.key) { trail = L.polyline([], { color: C.past, weight: 6, opacity: 1, lineCap: "butt", interactive: false }).addTo(gRoutes); trail.run = run.key; }
         const v = vehState(run, Date.now()), gone = (i) => v.state === "done" || (v.state === "moving" && i <= v.i);
         const sIdx = run.leg.stops.map((p) => run.pl.findIndex((q) => q.station && q.station.name === p.name));
-        selTaps = run.leg.stops.map((p, i) => { const s = (run.pl[sIdx[i]] || {}).station; return s && s.id && { id: s.id, name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }; }).filter(Boolean);
+        // Every stop of every drawn pattern of the line is tappable; a stop without an id is resolved on open.
+        const taps = run.leg.stops.map((p, i) => ({ id: ((run.pl[sIdx[i]] || {}).station || {}).id || "", name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }));
+        selTaps = selTaps.concat(taps);
         run.leg.stops.forEach((p, i) => L.circleMarker(p.ll, Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
           gone(sIdx[i]) ? { color: C.past, fillColor: C.pastFill } : {}))
           .bindTooltip(`${esc(p.name)} · ${fmtTime.format(p.t)}`, { direction: "top", className: "maptip" }).addTo(gStops)
-          .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng); }));
-        run.leg.stops.forEach((p) => L.circleMarker(p.ll, { radius: HIT, stroke: false, fillOpacity: 0 }).on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng); }).addTo(gStops));
+          .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(taps[i]); }));
+        taps.forEach((t) => L.circleMarker([t.coordinate.x, t.coordinate.y], { radius: HIT, stroke: false, fillOpacity: 0 }).on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(t); }).addTo(gStops));
       } else if (!has) pl.bringToBack();
     });
     tapStops = view.stops.concat(selTaps);
@@ -475,7 +477,7 @@
     let best = null, bd = px;
     tapStops.forEach((st) => {
       const c = st.coordinate;
-      if (!st.id || !c || c.x == null) return;
+      if (!c || c.x == null) return;
       const d = p.distanceTo(map.latLngToContainerPoint([c.x, c.y]));
       if (d <= bd) { bd = d; best = st; }
     });
@@ -483,9 +485,9 @@
     return !!best;
   }
   function openStop(st) {
-    if (!st || !st.id) return;
+    if (!st || (!st.id && !(st.coordinate && st.coordinate.x != null))) return;
     sel = null; clearTimeout(stopT);
-    stopSel = { st: { id: st.id, name: st.name, coordinate: st.coordinate }, deps: null, err: "", dis: null, at: 0 };
+    stopSel = { st: { id: st.id || "", name: st.name, coordinate: st.coordinate }, deps: null, err: "", dis: null, at: 0 };
     draw(); update(); panel();
     if (lsheet && lsheet.cur() === "peek") lsheet.snap(wide() ? "full" : "half");
     loadStop();
@@ -497,6 +499,7 @@
     clearTimeout(stopT);
     s.busy = true;
     try {
+      if (!s.st.id) s.st.id = await stopId(s.st);
       const r = await ttFetch(`api/board?ids=${encodeURIComponent(s.st.id)}&auto=0`, { cache: "no-store" });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
@@ -513,6 +516,15 @@
     panel();
     if (!s.err) stopInfo(s);
     stopT = setTimeout(() => { if (stopSel === s && !el.view.hidden) loadStop(); }, s.err ? 20000 : 60000);
+  }
+  // A stop known only by name and position (no id in the run data): the timetable stop of that name nearby.
+  async function stopId(st) {
+    const c = st.coordinate, r = await ttFetch(`api/nearby?x=${c.x}&y=${c.y}`), j = await r.json();
+    const list = (j.stations || []).filter((x) => x.id && x.coordinate && x.coordinate.x != null);
+    const d = (x) => L.latLng(c.x, c.y).distanceTo([x.coordinate.x, x.coordinate.y]);
+    const hit = list.find((x) => x.name === st.name) || list.filter((x) => d(x) < 150).sort((a, b) => d(a) - d(b))[0];
+    if (!hit) throw new Error("arrêt introuvable dans l'horaire");
+    return hit.id;
   }
   // Disruptions come with the run details (search.ch, CFF HAFAS + SIRI-SX): one lookup per line and direction.
   async function stopInfo(s) {
