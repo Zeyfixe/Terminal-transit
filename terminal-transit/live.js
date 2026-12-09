@@ -235,7 +235,7 @@
 
   // Follow roads/tracks: shape one route per line + direction, then fit the other runs onto it.
   function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; M.measure(r.leg); }
-  const shapeKey = (leg) => `${leg.geom}|${leg.stops.map((p) => p.ll.join(",")).join(";")}`;
+  const shapeKey = (leg) => `${leg.geom}|${leg.b ? leg.b.n : ""}|${leg.stops.map((p) => p.ll.join(",")).join(";")}`;
   function fitOnto(r, rep) {
     const names = rep.leg.stops.map((p) => p.name), st = r.leg.stops;
     const i0 = names.indexOf(st[0].name), i1 = names.lastIndexOf(st[st.length - 1].name);

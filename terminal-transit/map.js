@@ -59,7 +59,7 @@
   const t = (ts, delay) => ts ? ts * 1000 + (typeof delay === "number" ? delay * 60000 : 0) : null;
   const GEOM = { bus: "road", tram: "road", train: "rail", metro: "rail", cable: "rail", boat: null };
   const SRC = {
-    "osrm-driving": "ROUTES OSM (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
+    "osm-route": "ITINÉRAIRES DE LIGNE OSM", "osrm-driving": "ROUTES OSM (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
     "brouter-rail": "VOIES FERRÉES OSM (BROUTER)", straight: "LIGNE DIRECTE", water: "LIGNE DIRECTE SUR LE LAC",
   };
 
@@ -236,7 +236,8 @@
     if (!l.geom) { l.source = "water"; return; }
     try {
       const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
-      const res = await ttFetch(`api/shape?mode=${l.geom}&pts=${encodeURIComponent(pts)}`);
+      const line = l.geom === "road" && l.b && l.b.n ? `&kind=${l.b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(l.b.n)}` : "";
+      const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
       const d = await res.json();
       if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; }
     } catch { /* keep straight fallback */ }

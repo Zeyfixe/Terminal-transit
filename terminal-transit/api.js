@@ -1,7 +1,7 @@
 /* Terminal Transit — client-side data layer.
    Implements the former /api/* endpoints in the browser against public CORS APIs:
-   transport.opendata.ch (timetable), router.project-osrm.org + routing.openstreetmap.de
-   (road/foot geometry) and brouter.de (rail geometry). */
+   transport.opendata.ch (timetable), Overpass (OpenStreetMap bus/tram line itineraries),
+   router.project-osrm.org + routing.openstreetmap.de (road/foot geometry) and brouter.de (rail geometry). */
 (() => {
   "use strict";
   const API = "https://transport.opendata.ch/v1";
@@ -509,7 +509,106 @@
     const step = (pts.length - 1) / (n - 1);
     return Array.from({ length: n }, (_, i) => pts[Math.round(i * step)]);
   };
-  async function routeShape(mode, pts) {
+  // Bus/tram lines: the line's own itinerary as mapped in OpenStreetMap (PTv2 route relations, kept in
+  // sync with the operators' timetables by the Swiss OSM community). Swiss Overpass instance first.
+  const OVERPASS = ["https://overpass.osm.ch/api/interpreter", "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+  const OSM_ROUTES = { bus: "bus|trolleybus|minibus|share_taxi|coach", tram: "tram|light_rail" };
+  const REF_RE = /^[\p{L}\d][\p{L}\d .+\/-]{0,9}$/u;
+  let opBusy = 0;
+  const opWait = [];
+  async function overpass(query) {
+    if (opBusy >= 2) await new Promise((r) => opWait.push(r));
+    opBusy++;
+    try {
+      let last;
+      for (const ep of OVERPASS) {
+        try {
+          const d = await getJSON(`${ep}?data=${encodeURIComponent(query)}`, 20000);
+          if (Array.isArray(d.elements)) return d;
+        } catch (e) { last = e; }
+      }
+      throw last || new Error("overpass");
+    } finally {
+      opBusy--;
+      const next = opWait.shift();
+      if (next) next();
+    }
+  }
+  const mdist = (a, b) => Math.hypot((b[0] - a[0]) * 111320, (b[1] - a[1]) * 111320 * Math.cos(a[0] * Math.PI / 180));
+  // Chain a relation's ways (in member order) into one polyline; roundabouts are walked from entry to exit.
+  function relLine(rel) {
+    const ways = (rel.members || []).filter((m) => m.type === "way" && /^(|forward|backward)$/.test(m.role) && m.geometry && m.geometry.length > 1)
+      .map((m) => m.geometry.map((g) => [+g.lat.toFixed(6), +g.lon.toFixed(6)]));
+    const key = (p) => `${p[0]},${p[1]}`, ring = (w) => w.length > 3 && key(w[0]) === key(w[w.length - 1]);
+    const line = [], gaps = [];
+    ways.forEach((w, i) => {
+      const nxt = ways[i + 1], nk = nxt && new Set(ring(nxt) ? nxt.map(key) : [key(nxt[0]), key(nxt[nxt.length - 1])]);
+      const joins = (p) => !!nk && nk.has(key(p));
+      if (!line.length) { line.push(...(!ring(w) && joins(w[0]) && !joins(w[w.length - 1]) ? w.slice().reverse() : w)); return; }
+      const e = line[line.length - 1], end = key(e);
+      if (ring(w)) {
+        const loop = w.slice(0, -1), k = loop.findIndex((p) => key(p) === end);
+        if (k >= 0) {
+          for (let s = 1; s <= loop.length; s++) { const p = loop[(k + s) % loop.length]; line.push(p); if (joins(p)) break; }
+          return;
+        }
+      }
+      if (key(w[0]) === end) line.push(...w.slice(1));
+      else if (key(w[w.length - 1]) === end) line.push(...w.slice(0, -1).reverse());
+      else {
+        const seg = mdist(e, w[0]) <= mdist(e, w[w.length - 1]) ? w : w.slice().reverse();
+        if (mdist(e, seg[0]) > 40) gaps.push(line.length);
+        line.push(...seg);
+      }
+    });
+    return { c: line, gaps };
+  }
+  // Project the run's stops, in travel order, onto a mapped line; null unless it serves every stop.
+  function fitLine(rl, pts, tol = 90) {
+    const line = rl.c, k = Math.cos(pts[0][0] * Math.PI / 180) * 111320, xy = (p) => [p[1] * k, p[0] * 111320];
+    const L = line.map(xy), cum = [0];
+    for (let i = 1; i < L.length; i++) cum.push(cum[i - 1] + Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]));
+    const proj = (q, i) => {
+      const a = L[i], b = L[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2)) : 0;
+      return { i, t, d: Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy), at: cum[i] + t * Math.sqrt(l2) };
+    };
+    // Terminus poles often sit in a bus station off the mapped way; one stop in ~7 may be mapped off-route.
+    const hits = [], last = pts.length - 1, maxSkip = Math.max(1, Math.floor(pts.length * 0.15));
+    let from = 0, prevAt = 0, prevPt = null, cost = 0, skipped = 0;
+    for (let s = 0; s < pts.length; s++) {
+      const q = xy(pts[s]), lim = s === 0 || s === last ? 250 : tol;
+      let best = null;
+      for (let i = from; i < L.length - 1; i++) {
+        if (best && cum[i] - best.at > 300) break; // keep the first pass near the stop (loop lines)
+        const h = proj(q, i);
+        if (h.at >= prevAt && h.d <= lim && (!best || h.d < best.d)) best = h;
+      }
+      if (!best && s > 0 && s < last && ++skipped <= maxSkip) { cost += tol; continue; }
+      if (!best || (prevPt && best.at - prevAt > 3 * mdist(prevPt, pts[s]) + 1500)) return null;
+      cost += best.d; hits.push(best); prevAt = best.at; prevPt = pts[s]; from = best.i;
+    }
+    const a = hits[0], z = hits[hits.length - 1];
+    if (z.at - a.at < 1 || rl.gaps.some((g) => g > a.i && g <= z.i)) return null;
+    const pt = (h) => { const p = line[h.i], q = line[h.i + 1]; return [+(p[0] + (q[0] - p[0]) * h.t).toFixed(6), +(p[1] + (q[1] - p[1]) * h.t).toFixed(6)]; };
+    return { coords: [pt(a), ...line.slice(a.i + 1, z.i + 1), pt(z)], cost: cost / pts.length, m: z.at - a.at };
+  }
+  async function osmShape(kind, ref, pts) {
+    const b = pts.reduce((o, [la, lo]) => [Math.min(o[0], la), Math.min(o[1], lo), Math.max(o[2], la), Math.max(o[3], lo)], [90, 180, -90, -180]);
+    const bb = [Math.floor(b[0] * 20) / 20, Math.floor(b[1] * 20) / 20, Math.ceil(b[2] * 20) / 20, Math.ceil(b[3] * 20) / 20].map((v) => v.toFixed(2));
+    const q = `[out:json][timeout:20];rel["type"="route"]["route"~"^(${OSM_ROUTES[kind]})$"]["ref"="${ref}"](${bb.join(",")});out geom;`;
+    const [lines] = await cached(`osmrel:${kind}:${ref}:${bb.join(",")}`, 7 * 86400, async () => (await overpass(q)).elements.map(relLine).filter((l) => l.c.length > 1));
+    let best = null;
+    lines.forEach((l) => { const f = fitLine(l, pts); if (f && (!best || f.cost < best.cost)) best = f; });
+    return best && { coords: best.coords, source: "osm-route", m: Math.round(best.m) };
+  }
+
+  async function routeShape(mode, pts, kind, ref) {
+    let retry = false;
+    if (ref && OSM_ROUTES[kind]) {
+      try { const r = await osmShape(kind, ref, pts); if (r) return r; } catch { retry = true; }
+    }
     const wp = thin(pts);
     let coords, source;
     if (mode === "rail") {
@@ -528,18 +627,23 @@
     const direct = len(pts), length = len(line);
     // reject implausible detours (e.g. a snap to the wrong network)
     if (line.length < 2 || (direct > 0 && length > 3 * direct + 2000)) throw new Error("implausible geometry");
-    return { coords: line, source, m: Math.round(length) };
+    return retry ? { coords: line, source, m: Math.round(length), retry } : { coords: line, source, m: Math.round(length) };
   }
 
   async function shape(q) {
     const mode = q.get("mode") || "road";
+    const kind = OSM_ROUTES[q.get("kind")] && mode === "road" ? q.get("kind") : "", ref = (q.get("ref") || "").trim();
+    const lineRef = kind && REF_RE.test(ref) ? ref : "";
     const pts = (q.get("pts") || "").split(";").filter(Boolean).map((pair) => pair.split(",").map((v) => +(+v).toFixed(5)));
     if (!["road", "rail", "foot"].includes(mode) || pts.length < 2 || pts.length > 80
       || pts.some((p) => p.length !== 2 || p.some((v) => !Number.isFinite(v)))) {
       return { status: 400, body: { error: "mode and 2-80 pts required" } };
     }
     try {
-      const [data] = await cached(`shape:${mode}:${pts.join(";")}`, 7 * 86400, () => routeShape(mode, pts), true);
+      const key = `shape:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
+      const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
+      // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
+      if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }
       return { status: 200, body: data };
     } catch (e) {
       return { status: 200, body: { coords: pts, source: "straight", error: String(e.message || e) } };
