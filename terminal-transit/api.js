@@ -673,44 +673,8 @@
     return out;
   }
 
-  // Rider-confirmed corrections where a community-mapped relation takes a detour the bus does not drive.
-  // A fix applies to one direction only: a stop pair in travel order is routed through `via` points, and
-  // `move` puts a stop on the road the bus serves. [lat, lon, heading] makes OSRM pick the right carriageway.
-  const ROUTE_FIXES = {
-    "bus:811": [ // Nyon, gare → Gland, gare nord: stays on Route de Lausanne / Route Suisse, then Av. du Mont-Blanc and Route de Begnins
-      { from: [46.393013, 6.254125], to: [46.398669, 6.257332], move: [46.39744, 6.25978, 40] }, // Abériaux → Prangins, hôpital (Route de Lausanne stop)
-      { from: [46.415876, 6.271921], to: [46.420087, 6.268902], via: [[46.419578, 6.265199, 305], [46.421042, 6.264796, 113]] }, // Mont Blanc sud → gare nord
-    ],
-  };
-  const near = (p, q, m = 60) => mdist(p, q) <= m;
-  // Routes only the corrected stretch through OSRM; the stops before and after keep the line's mapped itinerary.
-  async function fixedShape(kind, ref, pts) {
-    const fixes = ROUTE_FIXES[`${kind}:${ref}`];
-    if (!fixes) return null;
-    const wp = pts.map((p) => [p]), hits = [];
-    for (let i = 1; i < pts.length; i++) fixes.forEach((f) => {
-      if (!near(pts[i - 1], f.from) || !near(pts[i], f.to)) return;
-      hits.push(i);
-      wp[i] = [...(f.via || []), f.move || pts[i]];
-    });
-    if (!hits.length) return null;
-    const s = Math.min(...hits) - 1, e = Math.max(...hits), mid = wp.slice(s, e + 1).flat();
-    const url = `${OSRM.road}${mid.map((p) => `${p[1]},${p[0]}`).join(";")}?overview=full&geometries=geojson&bearings=${mid.map((p) => (p.length > 2 ? `${p[2]},50` : "")).join(";")}`;
-    const d = await getJSON(url, 20000);
-    if (d.code !== "Ok") throw new Error(d.code || "osrm");
-    const parts = [
-      s > 0 ? await routeShape("road", pts.slice(0, s + 1), kind, ref, false) : null,
-      { coords: d.routes[0].geometry.coordinates.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]), m: d.routes[0].distance },
-      e < pts.length - 1 ? await routeShape("road", pts.slice(e), kind, ref, false) : null,
-    ].filter(Boolean);
-    const coords = parts.reduce((all, p) => all.concat(all.length ? p.coords.slice(1) : p.coords), []);
-    const out = { coords, source: "line-fix", m: Math.round(parts.reduce((m, p) => m + (p.m || 0), 0)) };
-    return parts.some((p) => p.retry) ? { ...out, retry: true } : out;
-  }
-
-  async function routeShape(mode, pts, kind, ref, fix = true) {
+  async function routeShape(mode, pts, kind, ref) {
     let retry = false;
-    if (fix && mode === "road" && ref) { try { const r = await fixedShape(kind, ref, pts); if (r) return r; } catch { /* mapped itinerary */ } }
     if (ref && OSM_ROUTES[kind]) {
       try { const r = await osmShape(kind, ref, pts); if (r) return r; } catch { retry = true; }
     }
@@ -744,7 +708,7 @@
       return { status: 400, body: { error: "mode and 2-80 pts required" } };
     }
     try {
-      const key = `shape3:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
+      const key = `shape4:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
       const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
       // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
       if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }
