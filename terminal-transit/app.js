@@ -538,10 +538,13 @@
 
   // First visit: browser position if allowed, else approximate city from the IP address.
   const IP_GEO = [
+    ["https://ipapi.co/json/", (j) => (j.error ? null : { lat: +j.latitude, lon: +j.longitude, city: j.city })],
     ["https://get.geojs.io/v1/ip/geo.json", (j) => ({ lat: +j.latitude, lon: +j.longitude, city: j.city })],
     ["https://ipwho.is/", (j) => (j.success === false ? null : { lat: +j.latitude, lon: +j.longitude, city: j.city })],
   ];
-  async function ipPosition() {
+  let ipOnce = null;
+  const ipPosition = () => (ipOnce ||= ipLookup().then((g) => g || ((ipOnce = null), null)));
+  async function ipLookup() {
     for (const [url, read] of IP_GEO) {
       try {
         const res = await fetch(url, { cache: "no-store" });
@@ -914,6 +917,6 @@
 
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
-  window.TT = { opStyle, opColor, occTag, infoHtml, getInfo, infoCached, esc, badge, ICONS, fmtTime, parseIso, countdown, notify, getPosition, nearbyStations, GEO_ERRORS, STATION_GROUPS, OPERATORS,
+  window.TT = { opStyle, opColor, occTag, infoHtml, getInfo, infoCached, esc, badge, ICONS, fmtTime, parseIso, countdown, notify, getPosition, ipPosition, nearbyStations, GEO_ERRORS, STATION_GROUPS, OPERATORS,
     state, pending, lineKey, openSheet, vehicle, MODE_LABEL, connOf, tripQ, vehicleAt, expT, normalize };
 })();

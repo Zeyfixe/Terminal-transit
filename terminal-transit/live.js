@@ -580,14 +580,23 @@
     else if (me) return; // keep the last dot through a timeout or a lost signal
     meFail(e);
   }
-  // Denied / unavailable: say why; a tap on the locate button (or a map with no station yet) falls back to Gland.
-  function meFail(e) {
+  // Denied / unavailable: say why; a tap on the locate button (or a map with no station yet) falls back to
+  // the approximate IP position, and to Gland only if no IP provider answers with a usable position.
+  async function meFail(e) {
     const why = !geoOk() ? "GÉOLOCALISATION INDISPONIBLE SUR CE NAVIGATEUR (HTTPS REQUIS)." : (TT.GEO_ERRORS[e && e.code] || "ERREUR DE GÉOLOCALISATION.");
-    const toGland = meWant || fitted == null;
-    if (!toGland && meWarned) return;
+    const fallback = meWant || fitted == null;
+    if (!fallback && meWarned) return;
     meWarned = true; meWant = false;
-    TT.notify(toGland ? `${why} CARTE CENTRÉE SUR GLAND (PAR DÉFAUT).` : why, "warn", 9000);
-    if (toGland) meFocus(L.latLng(GLAND), 14);
+    if (!fallback) return TT.notify(why, "warn", 9000);
+    const g = await TT.ipPosition();
+    const ll = g && L.latLng(g.lat, g.lon);
+    if (ll && map.options.maxBounds.contains(ll)) {
+      TT.notify(`${why} CARTE CENTRÉE SUR VOTRE POSITION APPROX. (IP)${g.city ? " · " + String(g.city).toUpperCase() : ""}.`, "warn", 9000);
+      meFocus(ll, 13);
+    } else {
+      TT.notify(`${why} ${ll ? "POSITION IP HORS SUISSE" : "POSITION IP INDISPONIBLE"} — CARTE CENTRÉE SUR GLAND (PAR DÉFAUT).`, "warn", 9000);
+      meFocus(L.latLng(GLAND), 14);
+    }
   }
 
   // Centre on the selected station the first time and whenever it changes.
