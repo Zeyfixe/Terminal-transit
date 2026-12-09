@@ -610,6 +610,18 @@ body.noscroll{overflow:hidden}
 .lmk.mini{min-width:12px;width:12px;height:12px;padding:0;border-width:2px}
 .lmk.mini span{display:none}
 .mapch{font:700 12px/1 var(--font);letter-spacing:.06em;width:34px;height:34px;background:#0a0a0a;color:var(--text);border:2px solid var(--border)!important;cursor:pointer}
+.mapme{display:grid;place-items:center;padding:0}
+.mapme i{position:relative;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;box-sizing:border-box}
+.mapme i::after{content:"";position:absolute;inset:2px;border-radius:50%;background:currentColor}
+.mapme.on{color:hsl(211,100%,58%)}
+.mapme.off{opacity:.55}
+.mapme.busy i{animation:blink 1s steps(1) infinite}
+.leaflet-me-pane,.me-puck{pointer-events:none}
+.me-dot,.me-ring{position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;box-sizing:border-box}
+.me-dot{background:hsl(211,100%,52%);border:3px solid hsl(0,0%,100%);box-shadow:0 0 0 1px hsla(0,0%,0%,.3),0 0 12px 2px hsla(211,100%,52%,.6)}
+.me-ring{background:hsla(211,100%,52%,.45);animation:mepulse 2s ease-out infinite}
+@keyframes mepulse{0%{transform:scale(1);opacity:.9}100%{transform:scale(3.4);opacity:0}}
+@media (prefers-reduced-motion: reduce){.me-ring{animation:none;transform:scale(1.9);opacity:.3}}
 .badge[data-op]{border-color:var(--op)!important}
 .badge[data-op] .c{background:var(--op)!important;color:var(--opt)!important;border-right-color:var(--op)!important}
 .lmk[data-op]{background:var(--op)!important;color:var(--opt)!important;border-color:var(--opt)!important}

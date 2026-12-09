@@ -510,6 +510,16 @@
       return b;
     } });
     new Ch().addTo(map);
+    const Me = L.Control.extend({ options: { position: "topright" }, onAdd() {
+      const b = L.DomUtil.create("button", "leaflet-bar mapch mapme");
+      Object.assign(b, { type: "button", title: "Ma position", innerHTML: '<i aria-hidden="true"></i>' });
+      b.setAttribute("aria-label", "Centrer la carte sur ma position");
+      L.DomEvent.disableClickPropagation(b);
+      b.onclick = () => meStart(true);
+      return (meBtn = b);
+    } });
+    new Me().addTo(map);
+    map.createPane("me").style.zIndex = 650;
     lsheet = M.sheet(el.panel);
     map.attributionControl.setPrefix(false);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -530,6 +540,56 @@
     el.msg.hidden = true;
   }
 
+  // ---------- Your position: blue dot, followed with watchPosition while CARTE is open ----------
+  const GLAND = [46.419988, 6.269136], BLUE = "hsl(211,100%,52%)";
+  let me = null, meAcc = null, meWatch = null, meBtn = null, meWant = false, meSeen = false, meWarned = false;
+  const geoOk = () => "geolocation" in navigator && window.isSecureContext;
+  const meFocus = (ll, zoom) => {
+    const z = Math.max(map.getZoom(), zoom);
+    if (RM.matches) map.setView(ll, z, { animate: false }); else map.flyTo(ll, z, { duration: 1 });
+  };
+  function meDraw(ll, acc) {
+    if (me) { me.setLatLng(ll); meAcc.setLatLng(ll).setRadius(acc); return; }
+    meAcc = L.circle(ll, { radius: acc, interactive: false, weight: 1, color: BLUE, opacity: 0.35, fillColor: BLUE, fillOpacity: 0.1 }).addTo(map);
+    me = L.marker(ll, { pane: "me", interactive: false, keyboard: false,
+      icon: L.divIcon({ className: "me-puck", html: '<i class="me-ring"></i><i class="me-dot"></i>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map);
+  }
+  function meStart(explicit) {
+    if (explicit) meWant = true;
+    if (!geoOk()) return meFail(null);
+    if (meWatch != null) { if (explicit && me) { meWant = false; meFocus(me.getLatLng(), 15); } return; }
+    meBtn.classList.add("busy");
+    meWatch = navigator.geolocation.watchPosition(meFix, meErr, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+  }
+  function meStop() {
+    if (meWatch != null) navigator.geolocation.clearWatch(meWatch);
+    meWatch = null;
+    if (meBtn) meBtn.classList.remove("busy");
+  }
+  function meFix(p) {
+    const ll = L.latLng(p.coords.latitude, p.coords.longitude);
+    meDraw(ll, Math.min(p.coords.accuracy || 0, 2000));
+    meBtn.classList.remove("busy", "off"); meBtn.classList.add("on");
+    if (meWant) { meWant = false; meFocus(ll, 15); }
+    else if (!meSeen && !map.getBounds().pad(-0.1).contains(ll) && L.latLngBounds(CH).pad(0.2).contains(ll)) map.panTo(ll, { animate: !RM.matches });
+    meSeen = true;
+  }
+  function meErr(e) {
+    meBtn.classList.remove("busy");
+    if (e.code === 1) { meStop(); meBtn.classList.add("off"); }
+    else if (me) return; // keep the last dot through a timeout or a lost signal
+    meFail(e);
+  }
+  // Denied / unavailable: say why; a tap on the locate button (or a map with no station yet) falls back to Gland.
+  function meFail(e) {
+    const why = !geoOk() ? "GÉOLOCALISATION INDISPONIBLE SUR CE NAVIGATEUR (HTTPS REQUIS)." : (TT.GEO_ERRORS[e && e.code] || "ERREUR DE GÉOLOCALISATION.");
+    const toGland = meWant || fitted == null;
+    if (!toGland && meWarned) return;
+    meWarned = true; meWant = false;
+    TT.notify(toGland ? `${why} CARTE CENTRÉE SUR GLAND (PAR DÉFAUT).` : why, "warn", 9000);
+    if (toGland) meFocus(L.latLng(GLAND), 14);
+  }
+
   // Centre on the selected station the first time and whenever it changes.
   function center() {
     const st = (TT.state.stops || []).find((x) => x.coordinate && x.coordinate.x != null);
@@ -545,13 +605,14 @@
     map.invalidateSize();
     el.name.textContent = TT.state.station ? TT.state.station.name : "—";
     center();
+    meSeen = false; meStart(false);
     panel();
     build();
     clearInterval(tick);
     let n = 0;
     tick = setInterval(() => { if (anim) return; update(); if (++n % 5 === 0 && sel) panel(); if (n % 30 === 0) build(); }, RM.matches ? 5000 : 1000);
   }
-  function deactivate() { clearInterval(tick); tick = 0; }
+  function deactivate() { clearInterval(tick); tick = 0; meStop(); }
 
   document.addEventListener("tt:theme", () => { if (map) { draw(); update(); } });
   document.addEventListener("tt:view", (e) => (e.detail === "map" ? activate() : deactivate()));
