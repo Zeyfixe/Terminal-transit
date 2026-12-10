@@ -196,18 +196,18 @@
     return (st.departureTimestamp || 0) + (typeof st.delay === "number" ? st.delay * 60 : 0);
   };
 
-  // Bus/tram stops serving the same interchange, e.g. "Rolle" -> "Rolle, gare nord".
+  // Bus/tram stops serving the same interchange, e.g. "Rolle" -> "Rolle, gare nord", "Bern" -> "Bern, Bahnhof".
   async function companionStops(station) {
     const coord = station.coordinate || {};
     if (coord.x == null) return [];
     const base = station.name.split(",")[0].trim().toLowerCase();
-    const [val] = await cached(`nearby:${station.id}`, 86400, async () => {
+    const [val] = await cached(`nearby2:${station.id}`, 86400, async () => {
       const d = await getJSON(`${API}/locations?${enc([["x", coord.x], ["y", coord.y], ["type", "station"]])}`);
       const out = [];
       for (const s of d.stations || []) {
         if (!s.id || s.id === station.id) continue;
         const n = (s.name || "").toLowerCase();
-        if (!(n === base || (n.startsWith(base + ",") && n.includes("gare")))) continue;
+        if (!(n === base || (n.startsWith(base + ",") && /gare|bahnhof|bhf|stazione/.test(n)))) continue;
         if (s.coordinate && dist(coord, s.coordinate) <= NEARBY_RADIUS_M) out.push(s.id);
       }
       return out.slice(0, 3);
