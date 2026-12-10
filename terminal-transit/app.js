@@ -930,6 +930,28 @@
     });
   }, 1000);
 
+  // First-visit manual; dismissal persists in localStorage (tt_onboarded).
+  (() => {
+    const g = document.getElementById("guide");
+    let seen = false;
+    try { seen = localStorage.getItem("tt_onboarded") === "1"; } catch {}
+    if (!g || seen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); close(); }
+      if (e.key !== "Tab") e.stopPropagation();
+    };
+    const close = () => {
+      if (g.hidden) return;
+      g.hidden = true;
+      try { localStorage.setItem("tt_onboarded", "1"); } catch {}
+      document.removeEventListener("keydown", onKey, true);
+    };
+    g.addEventListener("click", (e) => { if (e.target === g || e.target.closest("[data-guide-close]")) close(); });
+    document.addEventListener("keydown", onKey, true);
+    g.hidden = false;
+    document.getElementById("guideOk").focus({ preventScroll: true });
+  })();
+
   // Init
   let initial = null;
   const hash = location.hash.slice(1);

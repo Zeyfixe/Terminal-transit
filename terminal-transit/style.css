@@ -753,3 +753,29 @@ html:not([data-theme]) [data-op-unknown]{--op:#E8E4D8!important;--opt:#0A0A0A!im
   .mapmodal .maphead>div{min-width:0}
   .mapmodal .mapclose{flex:none;min-width:48px;min-height:48px;font-size:12px;touch-action:manipulation}
 }
+
+/* First-visit manual: theme palette and font via variables; Obsidian forced monochrome. */
+.guide{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)}
+.guide[hidden]{display:none}
+.guide-panel{width:min(460px,100%);max-height:100%;overflow:auto;background:var(--bg);color:var(--text);border:1px solid var(--border-hi);font-family:var(--font)}
+.guide-panel *{font-family:var(--font)}
+.guide-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface)}
+.guide-title{font-size:10px;letter-spacing:.22em;color:var(--text-muted)}
+.guide-title b{color:var(--accent);font-weight:700}
+.guide-x{font-size:10px;letter-spacing:.18em;background:transparent;color:var(--text);border:1px solid var(--border);padding:6px 8px;min-height:32px;cursor:pointer}
+.guide-x:hover,.guide-x:focus-visible{border-color:var(--text)}
+.guide-list{list-style:none;margin:0;padding:0}
+.guide-list li{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:11px;line-height:1.5;letter-spacing:.04em;color:var(--text-muted)}
+.guide-list b{display:block;font-size:10px;letter-spacing:.2em;font-weight:700;color:var(--text)}
+.guide-k{font-size:10px;letter-spacing:.14em;color:var(--text-muted);padding-top:1px}
+.guide-k kbd{color:var(--text);border-color:var(--border-hi)}
+.guide-foot{display:flex;justify-content:flex-end;padding:8px 12px}
+.guide-ok{font-size:11px;letter-spacing:.2em;font-weight:700;background:var(--accent);color:var(--accent-fg);border:1px solid var(--accent);padding:8px 14px;min-height:36px;cursor:pointer}
+.guide-ok:hover{filter:brightness(.9)}
+html:not([data-theme]) .guide{background:rgba(0,0,0,.85)}
+html:not([data-theme]) .guide-panel{background:#000000;color:#E8E4D8;border-color:#E8E4D8;box-shadow:none}
+html:not([data-theme]) .guide-head{background:#111111}
+html:not([data-theme]) .guide-title b,html:not([data-theme]) .guide-list b,html:not([data-theme]) .guide-k kbd,html:not([data-theme]) .guide-x{color:#E8E4D8}
+html:not([data-theme]) .guide-k kbd{border-color:#E8E4D8}
+html:not([data-theme]) .guide-ok{background:#E8E4D8;color:#000000;border-color:#E8E4D8;filter:none}
+html:not([data-theme]) .guide-title,html:not([data-theme]) .guide-list li,html:not([data-theme]) .guide-k{color:#E8E4D8}

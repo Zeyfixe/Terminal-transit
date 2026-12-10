@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://transport.opendata.ch">
-<link rel="stylesheet" href="style.css?v=20261210-9">
+<link rel="stylesheet" href="style.css?v=20261210-10">
 <link rel="stylesheet" href="theme-light.css">
 <link rel="stylesheet" href="theme-carpostal.css">
 <link rel="stylesheet" href="theme-bls.css">
@@ -206,10 +206,22 @@
     </div>
   </div>
 </div>
-<script src="api.js?v=20261210-9"></script>
-<script src="app.js?v=20261210-9"></script>
-<script src="trip.js?v=20261210-9"></script>
-<script src="map.js?v=20261210-9"></script>
-<script src="live.js?v=20261210-9"></script>
+<div class="guide" id="guide" role="dialog" aria-modal="true" aria-labelledby="guideTitle" hidden>
+  <div class="guide-panel">
+    <header class="guide-head"><span class="guide-title" id="guideTitle"><b>&gt;</b> MANUEL // PREMIÈRE VISITE</span><button type="button" class="guide-x" data-guide-close aria-label="Fermer le guide">ESC ×</button></header>
+    <ol class="guide-list">
+      <li><span class="guide-k">01</span><span><b>RECHERCHE</b>Gare ou arrêt : départs en temps réel CFF et réseaux régionaux (bus, tram, bateau, CarPostal).</span></li>
+      <li><span class="guide-k">02</span><span><b>DÉPART</b>Touchez un départ : ses arrêts, puis VOIR SUR LA CARTE pour le tracé.</span></li>
+      <li><span class="guide-k"><kbd>/</kbd></span><span><b>RECHERCHE RAPIDE</b>Place le curseur dans la recherche. [D/I/C] change de vue.</span></li>
+      <li><span class="guide-k"><kbd>ESC</kbd></span><span><b>FERMER</b>Ferme ce guide, l'aperçu du trajet et la carte.</span></li>
+    </ol>
+    <footer class="guide-foot"><button type="button" class="guide-ok" id="guideOk" data-guide-close>COMPRIS ↵</button></footer>
+  </div>
+</div>
+<script src="api.js?v=20261210-10"></script>
+<script src="app.js?v=20261210-10"></script>
+<script src="trip.js?v=20261210-10"></script>
+<script src="map.js?v=20261210-10"></script>
+<script src="live.js?v=20261210-10"></script>
 </body>
 </html>
