@@ -498,7 +498,7 @@
 
     const delayed = state.conns.filter((c) => (c.sections || []).some((s) => s.journey && ((stopInfo(s.departure, "dep") || {}).delay > 0)));
     el.alerts.textContent = state.lastSync && state.conns.length
-      ? (delayed.length ? `! ${delayed.length} CONNEXION${delayed.length > 1 ? "S" : ""} EN RETARD` : "TRAFIC NOMINAL")
+      ? (delayed.length ? `[WARN] ${delayed.length} CONNEXION${delayed.length > 1 ? "S" : ""} EN RETARD` : "TRAFIC NOMINAL")
       : "";
     el.alerts.classList.toggle("clear", !delayed.length);
   }

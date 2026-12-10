@@ -245,9 +245,10 @@
     el.disrupt.hidden = !list.length;
     if (!list.length) { el.disrupt.innerHTML = ""; return; }
     const cur = list.filter((x) => x.current).length;
-    el.disrupt.innerHTML = `<div class="dh">⚠ PERTURBATIONS SUR LES LIGNES AFFICHÉES · ${cur} EN COURS${list.length > cur ? ` · ${list.length - cur} PRÉVUE${list.length - cur > 1 ? "S" : ""}` : ""}</div>
-      <ul>${list.slice(0, 4).map((x) => `<li class="${x.current ? "" : "planned"}"><b>${x.current ? "" : "PRÉVU · "}${esc(x.summary)}</b><span>${esc([x.lines ? `LIGNES ${x.lines}` : "", x.reason, x.duration].filter(Boolean).join(" · "))}</span>${x.description ? `<span class="dd">${esc(x.description)}</span>` : ""}</li>`).join("")}</ul>
-      ${list.length > 4 ? `<div class="dsrc">+${list.length - 4} AUTRE${list.length - 4 > 1 ? "S" : ""} · DÉTAIL DANS L'APERÇU DE CHAQUE DÉPART</div>` : ""}`;
+    el.disrupt.classList.toggle("planned", !cur);
+    el.disrupt.innerHTML = `<div class="dh">${cur ? "[ALERT]" : "[WARN]"} PERTURBATIONS · ${cur ? `${cur} EN COURS` : ""}${list.length > cur ? `${cur ? " · " : ""}${list.length - cur} PRÉVUE${list.length - cur > 1 ? "S" : ""}` : ""}</div>
+      <ul>${list.slice(0, 4).map((x) => `<li class="${x.current ? "" : "planned"}"${x.description ? ` title="${esc(x.description)}"` : ""}><b>${x.current ? "" : "PRÉVU · "}${esc(x.summary)}</b><span>${esc([x.lines, x.duration].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul>
+      ${list.length > 4 ? `<div class="dsrc">+${list.length - 4} AUTRE${list.length - 4 > 1 ? "S" : ""}</div>` : ""}`;
   }
 
   function normalize(sb) {
@@ -355,7 +356,7 @@
     if (disNow) parts.push(`${disNow} PERTURBATION${disNow > 1 ? "S" : ""}`);
     renderDisrupt(dis);
     enrich(visible.slice(0, 24));
-    el.alerts.textContent = parts.length ? `! ${parts.join(" · ")}` : (state.lastSync ? "TRAFIC NOMINAL" : "");
+    el.alerts.textContent = parts.length ? `${disNow ? "[ALERT]" : "[WARN]"} ${parts.join(" · ")}` : (state.lastSync ? "TRAFIC NOMINAL" : "");
     el.alerts.classList.toggle("clear", !parts.length);
   }
 
@@ -411,7 +412,7 @@
       pfSeen = new Map(state.deps.filter((d) => d.platform).map((d) => [pfKey(d), d.platform]));
       if (moved.length) {
         const [d, was] = moved[0];
-        notify(`! CHANGEMENT DE ${d.mode === "train" ? "VOIE" : "QUAI"} · ${d.c} ${d.n} ${fmtTime.format(d.sched)} → ${d.to.toUpperCase()} · ${was} → ${d.platform}${moved.length > 1 ? ` (+${moved.length - 1} AUTRE${moved.length > 2 ? "S" : ""})` : ""}`, "warn", 12000);
+        notify(`${d.mode === "train" ? "VOIE" : "QUAI"} MODIFIÉE · ${d.c} ${d.n} ${fmtTime.format(d.sched)} → ${d.to.toUpperCase()} · ${was} → ${d.platform}${moved.length > 1 ? ` (+${moved.length - 1} AUTRE${moved.length > 2 ? "S" : ""})` : ""}`, "warn", 12000);
       }
       state.error = null;
       state.stale = !!data.stale;

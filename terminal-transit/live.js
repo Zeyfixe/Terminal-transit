@@ -391,7 +391,8 @@
     const cov = detail
       ? `COUVERTURE : TOUS MODES, LIGNES AU DÉPART DE ${view.ok} ARRÊTS DE LA ZONE (≤ ${TILE_STOPS} PAR CARREAU DE ~5 KM, ≤ ${MAX_DETAIL} AU TOTAL)`
       : `VUE NATIONALE : TRAINS SEULEMENT, AU DÉPART DE ${view.ok} GARES PRINCIPALES DANS LA ZONE (${HUBS.length} EN SUISSE) · BUS, TRAMS ET BATEAUX AU ZOOM ${DETAIL_ZOOM}+`;
-    el.src.textContent = `POSITIONS ESTIMÉES, PAS DE GPS · CALCULÉES DEPUIS L'HORAIRE ET LES RETARDS PUBLIÉS · ${cov} · COURSES DE −15 À ~+45 MIN${view.fail ? ` · ${view.fail} SANS RÉPONSE` : ""}${fresh} · SOURCE TRANSPORT.OPENDATA.CH · AUCUN FLUX GPS PUBLIC SANS CLÉ`;
+    el.src.textContent = `POS: ESTIMÉE // SANS GPS${view.fail ? ` // ${view.fail} SANS RÉPONSE` : ""}`;
+    el.src.title = `Positions estimées, pas de GPS · calculées depuis l'horaire et les retards publiés · ${cov} · courses de −15 à ~+45 min${view.fail ? ` · ${view.fail} sans réponse` : ""}${fresh} · source transport.opendata.ch · aucun flux GPS public sans clé`;
   }
 
   // Zoom toward the selection, never out: zooming out would switch to the trains-only overview and drop vehicles.
