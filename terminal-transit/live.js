@@ -341,9 +341,10 @@
         const v = vehState(run, Date.now()), gone = (i) => v.state === "done" || (v.state === "moving" && i <= v.i);
         const sIdx = run.leg.stops.map((p) => run.pl.findIndex((q) => q.station && q.station.name === p.name));
         // Every stop of every drawn pattern of the line is tappable; a stop without an id is resolved on open.
-        const taps = run.leg.stops.map((p, i) => ({ id: ((run.pl[sIdx[i]] || {}).station || {}).id || "", name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }));
+        const sn = M.snapStops(run.leg);
+        const taps = run.leg.stops.map((p, i) => ({ id: ((run.pl[sIdx[i]] || {}).station || {}).id || "", name: p.name, coordinate: { x: sn[i][0], y: sn[i][1] } }));
         selTaps = selTaps.concat(taps);
-        run.leg.stops.forEach((p, i) => L.circleMarker(p.ll, Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
+        run.leg.stops.forEach((p, i) => L.circleMarker(sn[i], Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
           gone(sIdx[i]) ? { color: C.past, fillColor: C.pastFill } : {}))
           .bindTooltip(`${esc(p.name)} · ${fmtTime.format(p.t)}`, { direction: "top", className: "maptip" }).addTo(gStops)
           .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(taps[i]); }));
@@ -352,6 +353,9 @@
     });
     // Every stop served by a drawn line, not only the sampled zone stops, is shown and tappable.
     const known = new Set(view.stops.concat(selTaps).map((s) => s.name)), vb = map.getBounds().pad(0.25), lineStops = [];
+    // Stop dots sit on the drawn track of a line serving them (snapped by name), not off to the side of it.
+    const snapAt = new Map();
+    ordered.forEach((r) => { const sn = M.snapStops(r.leg); r.leg.stops.forEach((p, i) => { if (p.name && sn[i] !== p.ll && !snapAt.has(p.name)) snapAt.set(p.name, sn[i]); }); });
     ordered.forEach((r) => {
       const ids = new Map(r.pl.map((p) => [p.station.name, p.station.id]));
       r.leg.stops.forEach((p) => {
@@ -360,9 +364,10 @@
         lineStops.push({ id: ids.get(p.name) || "", name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] }, icon: r.d.type === "train" ? "train" : "" });
       });
     });
+    view.stops.concat(lineStops).forEach((st) => { st.dot = snapAt.get(st.name) || null; });
     tapStops = view.stops.concat(selTaps, lineStops);
     view.stops.concat(lineStops).forEach((st) => {
-      const ll = [st.coordinate.x, st.coordinate.y];
+      const ll = st.dot || [st.coordinate.x, st.coordinate.y];
       L.circleMarker(ll, { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8, interactive: false }).addTo(gHome);
       // Invisible finger-sized target (the drawn dot stays small): tap near a stop for its departures.
       L.circleMarker(ll, { radius: HIT, stroke: false, fillOpacity: 0 })
@@ -529,7 +534,7 @@
     const p = map.latLngToContainerPoint(ll);
     let best = null, bd = px;
     tapStops.forEach((st) => {
-      const c = st.coordinate;
+      const c = st.dot ? { x: st.dot[0], y: st.dot[1] } : st.coordinate;
       if (!c || c.x == null) return;
       const d = p.distanceTo(map.latLngToContainerPoint([c.x, c.y]));
       if (d <= bd) { bd = d; best = st; }

@@ -72,7 +72,13 @@
     out.push(coords.slice(a));
     return out.filter((s) => s.length > 1);
   }
-  const segs = (l) => (l.source === "straight" && !l.walk ? [] : segsOf(l.coords, l.breaks));
+  const segs = (l) => (l.source === "straight" ? [] : segsOf(l.coords, l.breaks));
+  // Stop positions snapped onto the leg's shaped track (stations sit up to a few hundred metres off it).
+  const SNAP_M = 250;
+  function snapStops(l) {
+    if (l.source === "straight" || !l.stopD || !l.cum || l.cum.length !== l.coords.length) return l.stops.map((p) => p.ll);
+    return l.stops.map((p, i) => { const q = pointAt(l, l.stopD[i]); return dm(p.ll, q) <= SNAP_M ? q : p.ll; });
+  }
 
   // Legs with their stops [{ll, t, name, kind}] in travel order.
   function build(c) {
@@ -164,7 +170,7 @@
           if (now <= st[i].t) {
             const f = st[i].t > st[i - 1].t ? (now - st[i - 1].t) / (st[i].t - st[i - 1].t) : 1;
             const d = l.stopD[i - 1] + (l.stopD[i] - l.stopD[i - 1]) * f;
-            return { ll: pointAt(l, d), leg: l, d };
+            return { ll: l.source === "straight" ? st[f < 0.5 ? i - 1 : i].ll : pointAt(l, d), leg: l, d };
           }
         }
       }
@@ -265,7 +271,10 @@
     const list = !l.walk && l.geom && geoStore.get(lineOf(l));
     if (!list) return false;
     const want = l.stops.map((p) => p.name);
-    for (const g of list) {
+    // The opposite direction of the same line runs on the same track: it is reused reversed.
+    const rev = (g) => { const L = g.cum[g.cum.length - 1]; return { names: g.names.slice().reverse(), coords: g.coords.slice().reverse(),
+      cum: g.cum.map((c) => L - c).reverse(), stopD: g.stopD.map((c) => L - c).reverse(), source: g.source }; };
+    for (const g of list.concat(list.map(rev))) {
       const idx = [];
       for (let i = 0, from = 0; i < want.length; i++) { const k = g.names.indexOf(want[i], from); if (k < 0) break; idx.push(k); from = k + 1; }
       if (idx.length !== want.length) continue;
@@ -400,12 +409,13 @@
       const used = [];
       legs.forEach((l) => {
         const who = l.walk ? "MARCHE" : `${l.b.c}${l.b.n ? " " + l.b.n : ""}`;
-        const src = l.source === "straight" && !l.walk ? (l.tried && !l.again ? SRC.straight : "TRACÉ EN CALCUL…") : SRC[l.source] || l.source;
+        const src = l.source === "straight" ? (l.tried && !l.again ? SRC.straight : "TRACÉ EN CALCUL…") : SRC[l.source] || l.source;
         used.push(`${who}: ${src}${l.gaps ? ` · INCOMPLET (${l.gaps} TRONÇON${l.gaps > 1 ? "S" : ""} SANS VOIE, NON DESSINÉ${l.gaps > 1 ? "S" : ""})` : ""}`);
       });
       el.note.textContent = [...new Set(used)].join(" · ") + " · AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)";
-      const approx = legs.some((l) => !l.walk && (l.source === "straight" || l.gaps));
+      const approx = legs.some((l) => l.source === "straight" || l.gaps);
       el.note.classList.toggle("warn", approx);
+      if (draw.snap) draw.snap();
     };
     draw();
     const trail = L.polyline([], { color: C.past, weight: 4, opacity: 1, interactive: false }).addTo(layer);
@@ -414,6 +424,8 @@
       : { radius: 3, color: C.route, weight: 1, fillColor: C.bg, fillOpacity: 1 })
       .bindTooltip(`${esc(p.name)} · ${fmt.format(p.t)}`, { direction: "top", className: "maptip" })
       .addTo(layer) }));
+    draw.snap = () => { const at = legs.flatMap(snapStops); stopMk.forEach((s, i) => s.m.setLatLng(at[i])); };
+    draw.snap();
     const rows = [], liOf = [];
     pts.forEach((p, i) => {
       const prev = rows[rows.length - 1];
@@ -455,7 +467,7 @@
     const shapeLegs = async (todo, n) => {
       await Promise.all(todo.map(shape));
       if (open.token !== token || el.modal.hidden) return;
-      const left = legs.filter((l) => l.source === "straight" && l.geom && !l.walk);
+      const left = legs.filter((l) => l.source === "straight" && l.geom);
       left.forEach((l) => { l.again = n < 2; });
       draw(); if (redrawHook) redrawHook();
       if (left.length && n < 2) setTimeout(() => shapeLegs(left, n + 1), 30000 * (n + 1));
@@ -474,7 +486,7 @@
       if (pos && t > t0) for (const l of legs) {
         if (!l.cum) break;
         const done = l === pos.leg ? trailTo(l, pos.d) : l.coords;
-        if (l.source !== "straight" || l.walk) ll.push(...segsOf(done, l.breaks));
+        if (l.source !== "straight") ll.push(...segsOf(done, l.breaks));
         if (l === pos.leg) break;
       }
       trail.setLatLngs(ll);
@@ -564,5 +576,5 @@
   el.close.addEventListener("click", close);
   el.modal.addEventListener("click", (e) => { if (e.target === el.modal) close(); });
   document.addEventListener("keydown", (e) => { if (!el.modal.hidden && e.key === "Escape") { e.stopPropagation(); close(); } }, true);
-  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, reuse, remember, trailTo, segs, segsOf, SRC, PAST, sheet, sheetPad, mkLabel } };
+  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, snapStops, shape, reuse, remember, trailTo, segs, segsOf, SRC, PAST, sheet, sheetPad, mkLabel } };
 })();
