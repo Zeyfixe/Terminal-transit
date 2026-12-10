@@ -103,7 +103,7 @@
   // Badge/marker colour per operator, sampled from each operator's own website (Dec 2026).
   // BLS: green and blue of its app icon on bls.ch (green background, blue logo).
   // TPN (codes TPN and BNP): blue of the TPN logo on bustpn.ch.
-  // TPG: from its logo on Wikimedia Commons (tpg.ch blocked automated checks). Unknown operators: trains red, buses/trams yellow.
+  // TPG: from its logo on Wikimedia Commons (tpg.ch blocked automated checks). Unknown operators: indigo #6366F1 (bone #E8E4D8 in Obsidian, see style.css).
   const OP_COLORS = {
     SBB: "#EB0000", ZB: "#EB0000", PAG: "#FFCC00", TL: "#005198", TSOL: "#005198", TPG: "#FD5312",
     BLS: "#A0E100", RHB: "#E2001A", SOB: "#E10E23", THURBO: "#E23420", TPF: "#9E1B32", VBZ: "#057FAC",
@@ -112,16 +112,16 @@
     TRAVYS: "#C6183D", AB: "#D10006", TPN: "#164C7B", BNP: "#164C7B",
   };
   const OP_INK = { BLS: "#002595" };
-  const FALLBACK_COLOR = { train: "#EB0000", metro: "#EB0000", cable: "#EB0000", bus: "#FFCC00", tram: "#FFCC00" };
+  const FALLBACK_COLOR = "#6366F1";
   const lum = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   // White text when it reaches 4:1 contrast (as on SBB red), else near-black.
   const ink = (h) => (1.05 / (lum(h) + 0.05) >= 4 ? "#FFFFFF" : "#111111");
   function opColor(op, type) {
     const k = String(op || "").split(/[-\s]/)[0].toUpperCase();
-    const col = OP_COLORS[k] || FALLBACK_COLOR[type] || null;
+    const col = OP_COLORS[k] || FALLBACK_COLOR;
     return col ? { col, ink: (OP_COLORS[k] && OP_INK[k]) || ink(col), opKnown: !!OP_COLORS[k] } : { col: null, ink: null, opKnown: false };
   }
-  const opStyle = (b) => (b && b.col ? ` data-op style="--op:${b.col};--opt:${b.ink}"` : "");
+  const opStyle = (b) => (b && b.col ? ` data-op${b.opKnown ? "" : " data-op-unknown"} style="--op:${b.col};--opt:${b.ink}"` : "");
 
   function badge(d) {
     const cat = (d.category || "").toUpperCase();

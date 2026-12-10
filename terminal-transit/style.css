@@ -652,6 +652,8 @@ body.noscroll{overflow:hidden}
 .badge[data-op] .c{background:var(--op)!important;color:var(--opt)!important;border-right-color:var(--op)!important}
 .lmk[data-op]{background:var(--op)!important;color:var(--opt)!important;border-color:var(--opt)!important}
 .lmk[data-op].wait{opacity:.88}
+/* Obsidian: unmapped operators stay monochrome bone instead of the indigo fallback. */
+html:not([data-theme]) [data-op-unknown]{--op:#E8E4D8!important;--opt:#0A0A0A!important}
 .leaflet-marker-icon .lmk[data-op]{box-shadow:0 0 0 2px var(--bg),0 3px 10px rgba(0,0,0,.35)!important}
 .leaflet-marker-icon.sel .lmk[data-op]{box-shadow:0 0 0 2px var(--bg),0 0 0 6px var(--text),0 3px 12px rgba(0,0,0,.5)!important}
 .lmk em{position:absolute;top:100%;left:50%;transform:translate(-50%,5px);font:600 9px/1 var(--font);font-style:normal;letter-spacing:.08em;color:var(--warn);background:#000;padding:2px 4px;border:1px solid rgba(232,176,74,.5);border-radius:3px}

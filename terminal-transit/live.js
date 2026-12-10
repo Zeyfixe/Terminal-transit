@@ -416,7 +416,7 @@
     k = kind;
     const txt = M.mkLabel({ type: k, c: r.d.c, n: r.d.n });
     const time = st === "before" ? `<em>${fmtTime.format(TT.expT(r.pl[0]))}${extra ? ` · +${extra}` : ""}</em>` : "";
-    return L.divIcon({ className: "lvm", iconSize: [0, 0], html: `<div class="lmk lmk-${k}${st === "before" ? " wait" : ""}${mini ? " mini" : ""}"${r.d.col ? ` data-op style="--op:${r.d.col};--opt:${r.d.ink}${stack ? `;margin-top:${stack * 44}px` : ""}"` : stack ? ` style="margin-top:${stack * 44}px"` : ""}><span>${esc(txt)}</span>${time}</div>` });
+    return L.divIcon({ className: "lvm", iconSize: [0, 0], html: `<div class="lmk lmk-${k}${st === "before" ? " wait" : ""}${mini ? " mini" : ""}"${r.d.col ? ` data-op${r.d.opKnown ? "" : " data-op-unknown"} style="--op:${r.d.col};--opt:${r.d.ink}${stack ? `;margin-top:${stack * 44}px` : ""}"` : stack ? ` style="margin-top:${stack * 44}px"` : ""}><span>${esc(txt)}</span>${time}</div>` });
   }
 
   // Place every vehicle at its estimated position for now (timetable + reported delays).
