@@ -254,7 +254,10 @@
     const list = !l.walk && l.geom && geoStore.get(lineOf(l));
     if (!list) return false;
     const want = l.stops.map((p) => p.name);
-    for (const g of list) {
+    // The opposite direction of the same line runs on the same road/track: it is reused reversed.
+    const rev = (g) => { const L = g.cum[g.cum.length - 1]; return { names: g.names.slice().reverse(), coords: g.coords.slice().reverse(),
+      cum: g.cum.map((c) => L - c).reverse(), stopD: g.stopD.map((c) => L - c).reverse(), source: g.source }; };
+    for (const g of list.concat(list.map(rev))) {
       const idx = [];
       for (let i = 0, from = 0; i < want.length; i++) { const k = g.names.indexOf(want[i], from); if (k < 0) break; idx.push(k); from = k + 1; }
       if (idx.length !== want.length) continue;

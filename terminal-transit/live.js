@@ -259,27 +259,37 @@
     applyShape(r, { coords, source: rep.leg.source });
     return true;
   }
+  // Lines whose shape request failed: retried after 30 s, 60 s, then left as they are (max 3 tries per session).
+  const shapeTry = new Map();
+  let shapeRetryT = 0;
   let drawQ = 0;
   const redrawSoon = () => { if (!drawQ) drawQ = setTimeout(() => { drawQ = 0; if (anim) return redrawSoon(); compute(); draw(); update(); if (!sel) panel(); }, 700); };
   async function shapeAll() {
     const gen = ++shapeGen;
     if (!map || map.getZoom() < 11) return;
-    const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || (q.d.type === "train") - (p.d.type === "train"));
+    // Selected line first, then lines running within the hour, then idle lines (dotted, e.g. at night): all get shaped.
+    const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || !!p.later - !!q.later || (q.d.type === "train") - (p.d.type === "train"));
     const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && r.leg.source !== rep.leg.source) fitOnto(r, rep); });
     const todo = [];
-    reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } else if (rep.leg.geom) todo.push(rep); });
+    reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } else if (rep.leg.geom) { const f = shapeTry.get(shapeKey(rep.leg)); if (!f || (f.n < 3 && Date.now() >= f.at)) todo.push(rep); } });
     redrawSoon();
-    await pool(todo.slice(0, 40), 3, async (rep) => {
+    await pool(todo.slice(0, 120), 3, async (rep) => {
       if (gen !== shapeGen) return;
       const k = shapeKey(rep.leg);
       if (map.getZoom() < 11) return;
       await M.shape(rep.leg);
       M.measure(rep.leg);
-      shapeMem.set(k, { coords: rep.leg.coords, source: rep.leg.source });
+      // A failed request is not remembered as a shape: the line keeps its placeholder and is retried.
+      if (rep.leg.source !== "straight") { shapeMem.set(k, { coords: rep.leg.coords, source: rep.leg.source }); shapeTry.delete(k); }
+      else { const n = (shapeTry.get(k) || { n: 0 }).n + 1; shapeTry.set(k, { n, at: Date.now() + 30000 * n }); }
       if (gen !== shapeGen) return;
       settle(rep);
       redrawSoon();
     });
+    if (gen !== shapeGen) return;
+    const next = [...shapeTry.values()].filter((f) => f.n < 3).map((f) => f.at);
+    clearTimeout(shapeRetryT);
+    if (next.length) shapeRetryT = setTimeout(() => { if (gen === shapeGen) shapeAll(); }, Math.max(5000, Math.min(...next) - Date.now()));
   }
 
   function status(text, cls) {
