@@ -126,8 +126,14 @@
   function mkLeg(d, pl) {
     const conn = TT.connOf(d, pl, 0);
     const leg = conn && M.build(conn).find((l) => !l.walk);
-    if (leg) M.measure(leg);
+    if (leg) { M.measure(leg); geoFill(leg); }
     return leg;
+  }
+  // A new or refreshed run starts on the track already shaped for its stops or its line, not on straight lines.
+  function geoFill(leg) {
+    const sh = shapeMem.get(shapeKey(leg));
+    if (sh) { leg.coords = sh.coords; leg.source = sh.source; M.measure(leg); return true; }
+    return M.reuse(leg);
   }
   const bboxOf = (pl) => pl.reduce((b, p) => { const c = p.station.coordinate; return [Math.min(b[0], c.x), Math.min(b[1], c.y), Math.max(b[2], c.x), Math.max(b[3], c.y)]; }, [90, 180, -90, -180]);
 
@@ -240,7 +246,7 @@
   }
 
   // Follow roads/tracks: shape one route per line + direction, then fit the other runs onto it.
-  function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; M.measure(r.leg); }
+  function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; M.measure(r.leg); M.remember(r.leg); }
   const shapeKey = (leg) => `${leg.geom}|${leg.b ? leg.b.n : ""}|${leg.stops.map((p) => p.ll.join(",")).join(";")}`;
   function fitOnto(r, rep) {
     const names = rep.leg.stops.map((p) => p.name), st = r.leg.stops;
@@ -470,9 +476,13 @@
     if (!v.full || v.pl.length <= r.pl.length) { r.full = v.full && v.pl.length >= r.pl.length; if (sel && sel.run === key) panel(); return; }
     const leg = mkLeg(r.d, v.pl);
     if (!leg) return;
-    Object.assign(r, { pl: v.pl, at: v.at, full: true, leg, bb: bboxOf(v.pl) });
-    const sh = shapeMem.get(shapeKey(leg));
-    if (sh) applyShape(r, sh); else if (leg.geom) { await M.shape(leg); M.measure(leg); shapeMem.set(shapeKey(leg), { coords: leg.coords, source: leg.source }); }
+    // Shape the full run before switching to it: the vehicle keeps moving on the current track meanwhile.
+    if (leg.source === "straight" && leg.geom) {
+      await M.shape(leg); M.measure(leg);
+      if (leg.source !== "straight") shapeMem.set(shapeKey(leg), { coords: leg.coords, source: leg.source });
+    }
+    const keep = leg.source === "straight" && r.leg.source !== "straight";
+    Object.assign(r, { pl: v.pl, at: v.at, full: true, bb: bboxOf(v.pl) }, keep ? {} : { leg });
     if (sel && sel.run === key) { draw(); update(); panel(); }
   }
   const myStop = (r) => r.at > 0 && (TT.state.stops || []).some((s) => s.id === (r.pl[r.at].station || {}).id);

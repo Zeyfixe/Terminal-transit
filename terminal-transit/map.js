@@ -234,15 +234,52 @@
       : { paddingTopLeft: [24, 24], paddingBottomRight: [24, (peek || 150) + 24] };
   }
 
+  // Shaped legs already drawn (CARTE or a trip map): a selected run or trip map of the same line reuses the
+  // exact same track instead of re-shaping its own stop list (straight until the router answers, then a jump).
+  const geoStore = new Map();
+  const lineOf = (l) => (l.b ? `${l.b.type}|${l.b.c}|${l.b.n}` : "");
+  const usable = (l) => l.b && l.coords && l.coords.length > 1 && l.source !== "straight" && l.source !== "water" && !l.gaps;
+  function remember(l) {
+    if (!usable(l)) return;
+    if (!l.cum || l.cum.length !== l.coords.length) measure(l);
+    const names = l.stops.map((p) => p.name), key = names.join(">"), list = geoStore.get(lineOf(l)) || [];
+    const g = { key, names, coords: l.coords, cum: l.cum, stopD: l.stopD, source: l.source }, i = list.findIndex((o) => o.key === key);
+    if (i >= 0) list.splice(i, 1);
+    list.unshift(g);
+    if (list.length > 16) list.pop();
+    geoStore.set(lineOf(l), list);
+  }
+  // The stretch of a remembered route of the same line that serves all of this leg's stops, in order.
+  function reuse(l) {
+    const list = !l.walk && l.geom && geoStore.get(lineOf(l));
+    if (!list) return false;
+    const want = l.stops.map((p) => p.name);
+    for (const g of list) {
+      const idx = [];
+      for (let i = 0, from = 0; i < want.length; i++) { const k = g.names.indexOf(want[i], from); if (k < 0) break; idx.push(k); from = k + 1; }
+      if (idx.length !== want.length) continue;
+      const d0 = g.stopD[idx[0]], d1 = g.stopD[idx[idx.length - 1]];
+      if (!(d1 > d0)) continue;
+      const coords = [pointAt(g, d0)];
+      for (let k = 0; k < g.coords.length; k++) if (g.cum[k] > d0 && g.cum[k] < d1) coords.push(g.coords[k]);
+      coords.push(pointAt(g, d1));
+      l.coords = coords; l.source = g.source; l.gaps = 0;
+      measure(l);
+      return true;
+    }
+    return false;
+  }
+
   async function shape(l) {
     if (!l.geom) { l.source = "water"; return; }
+    if (reuse(l)) return;
     try {
       const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
       const b = l.b, line = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
         : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
       const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
       const d = await res.json();
-      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; }
+      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; measure(l); remember(l); }
     } catch { /* keep straight fallback */ }
   }
 
@@ -315,6 +352,7 @@
     try { await loadLeaflet(); } catch { showMsg("CARTE INDISPONIBLE · LA BIBLIOTHÈQUE CARTOGRAPHIQUE (LEAFLET) N'A PU ÊTRE CHARGÉE NI LOCALEMENT NI DEPUIS LES CDN · VÉRIFIEZ LA CONNEXION", () => open(c)); return; }
     const C = pal();
     const legs = build(c);
+    legs.forEach(reuse);
     const pts = legs.flatMap((l) => l.stops);
     if (pts.length < 2) { showMsg("COORDONNÉES DES ARRÊTS INDISPONIBLES POUR CE TRAJET"); return; }
     showMsg("");
@@ -341,8 +379,8 @@
       routeLayer.clearLayers();
       legs.forEach((l) => {
         L.polyline(l.coords, l.walk
-          ? { color: C.muted, weight: 2, dashArray: "4 6", opacity: 0.9 }
-          : { color: C.route, weight: 3, opacity: 0.95, dashArray: l.source === "straight" || l.source === "water" ? "10 6" : null }).addTo(routeLayer);
+          ? { color: C.muted, weight: 2, dashArray: "4 6", opacity: 0.9, interactive: false }
+          : { color: C.route, weight: 3, opacity: 0.95, interactive: false, dashArray: l.source === "straight" || l.source === "water" ? "10 6" : null }).addTo(routeLayer);
       });
       legs.forEach(measure);
       const used = [];
@@ -497,5 +535,5 @@
   el.close.addEventListener("click", close);
   el.modal.addEventListener("click", (e) => { if (e.target === el.modal) close(); });
   document.addEventListener("keydown", (e) => { if (!el.modal.hidden && e.key === "Escape") { e.stopPropagation(); close(); } }, true);
-  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
+  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, reuse, remember, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
 })();
