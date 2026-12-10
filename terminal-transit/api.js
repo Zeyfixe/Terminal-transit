@@ -501,6 +501,8 @@
   }
 
   // ---------- route geometry ----------
+  // Second public OSRM car server, used when the first one is down or rejects the request.
+  const OSRM_ALT = "https://routing.openstreetmap.de/routed-car/route/v1/driving/";
   const OSRM = { road: "https://router.project-osrm.org/route/v1/driving/",
     foot: "https://routing.openstreetmap.de/routed-foot/route/v1/foot/" };
   const BROUTER = "https://brouter.de/brouter";
@@ -514,20 +516,23 @@
   const OVERPASS = ["https://overpass.osm.ch/api/interpreter", "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
   const OSM_ROUTES = { bus: "bus|trolleybus|minibus|share_taxi|coach", tram: "tram|light_rail",
-    train: "train|light_rail|subway|monorail|funicular|railway" };
+    train: "train|light_rail|subway|monorail|funicular|railway", boat: "ferry" };
   const REF_RE = /^[\p{L}\d][\p{L}\d .+\/-]{0,9}$/u;
   let opBusy = 0;
-  const opWait = [];
+  const opWait = [], opDown = new Map();
   async function overpass(query) {
     if (opBusy >= 2) await new Promise((r) => opWait.push(r));
     opBusy++;
     try {
       let last;
-      for (const ep of OVERPASS) {
+      // An endpoint that just failed is skipped for 2 min, so a dead mirror does not delay every line.
+      const live = OVERPASS.filter((ep) => !(opDown.get(ep) > Date.now()));
+      if (!live.length) throw new Error("overpass down");
+      for (const ep of live) {
         try {
           const d = await getJSON(`${ep}?data=${encodeURIComponent(query)}`, 20000);
-          if (Array.isArray(d.elements)) return d;
-        } catch (e) { last = e; }
+          if (Array.isArray(d.elements)) { opDown.delete(ep); return d; }
+        } catch (e) { last = e; opDown.set(ep, Date.now() + 120000); }
       }
       throw last || new Error("overpass");
     } finally {
@@ -641,12 +646,17 @@
     const bb = [Math.floor(b[0] * 20) / 20, Math.floor(b[1] * 20) / 20, Math.ceil(b[2] * 20) / 20, Math.ceil(b[3] * 20) / 20].map((v) => v.toFixed(2));
     // Train refs are tagged "R55" or "IR 15": accept both spellings.
     const tm = kind === "train" && /^([A-Za-z]+) ?(\d[\dA-Za-z]*)$/.exec(ref);
-    const rf = tm ? `["ref"~"^${tm[1]} ?${tm[2]}$"]` : `["ref"="${ref}"]`;
+    const rf = tm ? `["ref"~"^${tm[1]} ?${tm[2]}$"]` : ref ? `["ref"="${ref}"]` : "";
     const q = `[out:json][timeout:20];rel["type"="route"]["route"~"^(${OSM_ROUTES[kind]})$"]${rf}(${bb.join(",")});out geom;`;
     const [lines] = await cached(`osmrel:${kind}:${ref}:${bb.join(",")}`, 7 * 86400, async () => (await overpass(q)).elements.map(relLine).filter((l) => l.c.length > 1));
     let best = null;
-    lines.forEach((l) => { const f = fitLine(l, pts, kind === "train" ? 150 : 90); if (f && (!best || f.cost < best.cost)) best = f; });
-    if (best && kind !== "train") {
+    // Piers sit off the mapped ferry track more than bus poles off a road.
+    const tol = kind === "boat" ? 400 : kind === "train" ? 150 : 90;
+    lines.forEach((l) => { const f = fitLine(l, pts, tol); if (f && (!best || f.cost < best.cost)) best = f; });
+    // Lake lines are often tagged with a network number instead of the timetable ref: any ferry route
+    // serving all piers in order follows the same water path.
+    if (!best && kind === "boat" && ref) return osmShape(kind, "", pts);
+    if (best && (kind === "bus" || kind === "tram")) {
       try { best = await addDetours(best, pts); } catch { /* keep the mapped way */ }
       try { best = await extendEnds(best, pts); } catch { /* keep the mapped way */ }
     }
@@ -659,61 +669,68 @@
   // whole request: retry in chunks, then stop by stop, and bridge only the pairs that still fail.
   async function brouterLine(wp) {
     try { return await brouter(wp); } catch { if (wp.length < 3) throw new Error("brouter"); }
-    const out = [];
-    let ok = 0, gaps = 0;
+    const out = [], breaks = [];
+    let ok = 0;
     const add = (c) => out.push(...(out.length ? c.slice(1) : c));
     for (let i = 0; i < wp.length - 1; i += 5) {
       const ch = wp.slice(i, i + 6);
       try { add(await brouter(ch)); ok++; continue; } catch { /* stop by stop */ }
       for (let j = 0; j < ch.length - 1; j++) {
-        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch { add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); gaps++; }
+        // No track found between these two stops: keep the point pair for distances but mark the segment as a
+        // break so it is never drawn as a straight line.
+        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch { breaks.push(Math.max(0, out.length - 1)); add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); }
       }
     }
     if (!ok) throw new Error("brouter");
-    out.gaps = gaps;
+    out.breaks = breaks;
     return out;
   }
 
   async function routeShape(mode, pts, kind, ref) {
     let retry = false;
-    if (ref && OSM_ROUTES[kind]) {
+    if ((ref || kind === "boat") && OSM_ROUTES[kind]) {
       try { const r = await osmShape(kind, ref, pts); if (r) return r; } catch { retry = true; }
     }
+    // No water router exists: a boat line without a mapped ferry route has no geometry (never a straight line).
+    if (mode === "water") throw new Error(retry ? "overpass" : "no mapped ferry route");
     const wp = thin(pts);
     let coords, source;
     if (mode === "rail") {
       coords = await brouterLine(wp);
       source = "brouter-rail";
     } else {
-      const url = `${OSRM[mode]}${wp.map(([la, lo]) => `${lo},${la}`).join(";")}?overview=full&geometries=geojson`;
-      const d = await getJSON(url, 20000);
-      if (d.code !== "Ok") throw new Error(d.code || "osrm");
+      const path = wp.map(([la, lo]) => `${lo},${la}`).join(";") + "?overview=full&geometries=geojson";
+      let d;
+      try { d = await getJSON(OSRM[mode] + path, 20000); if (d.code !== "Ok") throw new Error(d.code || "osrm"); }
+      catch (e) { if (mode !== "road") throw e; d = await getJSON(OSRM_ALT + path, 20000); if (d.code !== "Ok") throw new Error(d.code || "osrm"); }
       coords = d.routes[0].geometry.coordinates;
       source = "osrm-" + (mode === "foot" ? "foot" : "driving");
     }
     const line = coords.map((c) => [+c[1].toFixed(6), +c[0].toFixed(6)]);
     const len = (arr) => arr.slice(1).reduce((s, b, i) => s + dist({ x: arr[i][0], y: arr[i][1] }, { x: b[0], y: b[1] }), 0);
-    const direct = len(pts), length = len(line), gaps = coords.gaps || 0;
+    const direct = len(pts), length = len(line), breaks = coords.breaks || [], gaps = breaks.length;
     // reject implausible detours (e.g. a snap to the wrong network)
     if (line.length < 2 || (direct > 0 && length > 3 * direct + 2000)) throw new Error("implausible geometry");
     const out = { coords: line, source, m: Math.round(length) };
-    if (gaps) out.gaps = gaps;
-    if (retry) out.retry = true;
+    if (gaps) Object.assign(out, { gaps, breaks });
+    // Overpass down or track missing between stops: serve it, but try for a better shape on the next visit.
+    if (retry || gaps) out.retry = true;
     return out;
   }
 
   async function shape(q) {
     const mode = q.get("mode") || "road";
-    const k = q.get("kind"), kind = OSM_ROUTES[k] && (k === "train" ? mode === "rail" : mode === "road") ? k : "", ref = (q.get("ref") || "").trim();
-    const lineRef = kind && REF_RE.test(ref) ? ref : "";
+    const k = q.get("kind"), kind = OSM_ROUTES[k] && (k === "train" ? mode === "rail" : k === "boat" ? mode === "water" : mode === "road") ? k : mode === "water" ? "boat" : "";
+    const ref = (q.get("ref") || "").trim();
+    const lineRef = kind && REF_RE.test(ref) ? ref : kind === "boat" ? "-" : "";
     const pts = (q.get("pts") || "").split(";").filter(Boolean).map((pair) => pair.split(",").map((v) => +(+v).toFixed(5)));
-    if (!["road", "rail", "foot"].includes(mode) || pts.length < 2 || pts.length > 80
+    if (!["road", "rail", "foot", "water"].includes(mode) || pts.length < 2 || pts.length > 80
       || pts.some((p) => p.length !== 2 || p.some((v) => !Number.isFinite(v)))) {
       return { status: 400, body: { error: "mode and 2-80 pts required" } };
     }
     try {
-      const key = `shape5:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
-      const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
+      const key = `shape6:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
+      const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef === "-" ? "" : lineRef), true);
       // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
       if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }
       return { status: 200, body: data };
