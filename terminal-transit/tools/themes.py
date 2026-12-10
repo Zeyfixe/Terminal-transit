@@ -93,6 +93,7 @@ def convert(text):
             if inner: out.append(f"{pre}{{\n{inner}\n}}")
             continue
         if pre.startswith("@"): continue
+        if ":not([data-theme])" in pre: continue  # Obsidian-only rules have no themed twin
         decls = [d.strip() for d in body.split(";") if d.strip()]
         keep = [RGBA.sub(rgbasub, HEX.sub(hexsub, d)) for d in decls if HEX.search(d) or RGBA.search(d)]
         if keep: out.append(f"{prefix(pre)}{{{';'.join(keep)}}}")
@@ -103,7 +104,7 @@ EXTRA = {"light": """
 :root[data-theme="light"]{--bg:#f6f6f6;--surface:#ffffff;--surface-2:#f0f0f0;--text:#161616;--text-muted:#636363;--dim:#999999;--border:#dcdcdc;--border-hi:#161616;--accent:#eb0000;--accent-fg:#ffffff;--warn:#9a5800;--alert:#d30000;--ok:#1b7a35;--map-route:#2b2b2b;--map-sel:#eb0000;--map-bg:#ffffff;--map-past:#b8b6b1;--map-pastfill:#efefed;color-scheme:light}
 :root[data-theme="light"] .tt-dark{filter:grayscale(.35) contrast(.95) brightness(1.02)}
 html[data-theme="light"] .cursor,html[data-theme="light"] .prompt{color:#eb0000}
-html[data-theme="light"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.25)}
+html[data-theme="light"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000}
 html[data-theme="light"] .tl li.mine .d{background:#eb0000;border-color:#eb0000;box-shadow:0 0 0 4px rgba(235,0,0,.15)}
 html[data-theme="light"] .tl li.mine{background:#fdf0f0}
 html[data-theme="light"] .top{border-bottom:2px solid #161616}
@@ -113,7 +114,6 @@ html[data-theme="light"] .row .line .mi,html[data-theme="light"] .sheettitle .mi
 html[data-theme="light"] .themesel button[aria-pressed="true"]{background:#eb0000;color:#ffffff}
 html[data-theme="light"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #eb0000}
 html[data-theme="light"] input:focus-visible,html[data-theme="light"] button:focus-visible{outline-color:#eb0000}
-html[data-theme="light"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.14)}
 html[data-theme="light"] .leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
 """, "carpostal": """
 /* Hand-tuned CarPostal details: yellow ground, graphite type, red only for accents */
@@ -129,11 +129,10 @@ html[data-theme="carpostal"] .row .line .mi,html[data-theme="carpostal"] .sheett
 html[data-theme="carpostal"] .board .est,html[data-theme="carpostal"] .board .occ{border-color:#e0c25a}
 html[data-theme="carpostal"] .themesel button[aria-pressed="true"]{background:#1f1f1f;color:#ffcc00}
 html[data-theme="carpostal"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #d8001c}
-html[data-theme="carpostal"] .lmk-bus{background:#ffcc00;color:#222;border-color:#222;box-shadow:0 0 0 2px #ffcc00,0 3px 10px rgba(0,0,0,.25)}
-html[data-theme="carpostal"] .lmk-train{background:#d8001c;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #d8001c,0 3px 10px rgba(0,0,0,.25)}
+html[data-theme="carpostal"] .lmk-bus{background:#ffcc00;color:#222;border-color:#222;box-shadow:0 0 0 2px #ffcc00}
+html[data-theme="carpostal"] .lmk-train{background:#d8001c;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #d8001c}
 html[data-theme="carpostal"] .tl li.mine{background:#fff1b8}
 html[data-theme="carpostal"] .tl li.mine .d{background:#d8001c;border-color:#d8001c;box-shadow:0 0 0 4px rgba(216,0,28,.15)}
-html[data-theme="carpostal"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.18)}
 html[data-theme="carpostal"] .leaflet-control-attribution{background:rgba(255,250,240,.9)!important}
 """, "bls": """
 /* Hand-tuned BLS details: slate ground, light type, BLS green #82BC00 accents */
@@ -144,7 +143,7 @@ html[data-theme="bls"] .top{border-bottom:2px solid #82bc00}
 html[data-theme="bls"] .themesel button[aria-pressed="true"],html[data-theme="bls"] .seg button[aria-pressed="true"]{background:#82bc00;color:#0f161d}
 html[data-theme="bls"] .seg button[aria-pressed="true"]{box-shadow:none}
 html[data-theme="bls"] .lines button[aria-pressed="true"],html[data-theme="bls"] #tNow[aria-pressed="true"]{border-color:#82bc00}
-html[data-theme="bls"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="bls"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000}
 html[data-theme="bls"] .tl li.mine{background:#1c2733}
 html[data-theme="bls"] .tl li.mine .d{background:#82bc00;border-color:#82bc00;box-shadow:0 0 0 4px rgba(130,188,0,.2)}
 html[data-theme="bls"] .row:hover{background:#1a2430}
@@ -163,7 +162,7 @@ html[data-theme="cff-dark"] .row .line .mi,html[data-theme="cff-dark"] .sheettit
 html[data-theme="cff-dark"] .themesel button[aria-pressed="true"]{background:#eb0000;color:#ffffff}
 html[data-theme="cff-dark"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #eb0000}
 html[data-theme="cff-dark"] .lines button[aria-pressed="true"],html[data-theme="cff-dark"] #tNow[aria-pressed="true"]{border-color:#eb0000}
-html[data-theme="cff-dark"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="cff-dark"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000}
 html[data-theme="cff-dark"] .tl li.mine{background:#2a1414}
 html[data-theme="cff-dark"] .tl li.mine .d{background:#eb0000;border-color:#eb0000;box-shadow:0 0 0 4px rgba(235,0,0,.25)}
 html[data-theme="cff-dark"] input:focus-visible,html[data-theme="cff-dark"] button:focus-visible{outline-color:#eb0000}
@@ -180,8 +179,8 @@ html[data-theme="carpostal-dark"] .row .line .mi,html[data-theme="carpostal-dark
 html[data-theme="carpostal-dark"] .themesel button[aria-pressed="true"]{background:#ffcc00;color:#1f1f1f}
 html[data-theme="carpostal-dark"] .seg button[aria-pressed="true"]{box-shadow:inset 0 -2px 0 #ffcc00}
 html[data-theme="carpostal-dark"] .lines button[aria-pressed="true"],html[data-theme="carpostal-dark"] #tNow[aria-pressed="true"]{border-color:#ffcc00}
-html[data-theme="carpostal-dark"] .lmk-bus{background:#ffcc00;color:#222;border-color:#222;box-shadow:0 0 0 2px #ffcc00,0 3px 10px rgba(0,0,0,.6)}
-html[data-theme="carpostal-dark"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.6)}
+html[data-theme="carpostal-dark"] .lmk-bus{background:#ffcc00;color:#222;border-color:#222;box-shadow:0 0 0 2px #ffcc00}
+html[data-theme="carpostal-dark"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000}
 html[data-theme="carpostal-dark"] .tl li.mine{background:#2b2615}
 html[data-theme="carpostal-dark"] .tl li.mine .d{background:#ffcc00;border-color:#ffcc00;box-shadow:0 0 0 4px rgba(255,204,0,.2)}
 html[data-theme="carpostal-dark"] input:focus-visible,html[data-theme="carpostal-dark"] button:focus-visible{outline-color:#ffcc00}
@@ -198,11 +197,10 @@ html[data-theme="bls-light"] .row .line .mi,html[data-theme="bls-light"] .sheett
 html[data-theme="bls-light"] .themesel button[aria-pressed="true"],html[data-theme="bls-light"] .seg button[aria-pressed="true"]{background:#82bc00;color:#0f161d}
 html[data-theme="bls-light"] .seg button[aria-pressed="true"]{box-shadow:none}
 html[data-theme="bls-light"] .lines button[aria-pressed="true"],html[data-theme="bls-light"] #tNow[aria-pressed="true"]{border-color:#82bc00}
-html[data-theme="bls-light"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000,0 3px 10px rgba(0,0,0,.25)}
+html[data-theme="bls-light"] .lmk-train{background:#eb0000;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #eb0000}
 html[data-theme="bls-light"] .tl li.mine{background:#f1f8e2}
 html[data-theme="bls-light"] .tl li.mine .d{background:#82bc00;border-color:#82bc00;box-shadow:0 0 0 4px rgba(130,188,0,.2)}
 html[data-theme="bls-light"] input:focus-visible,html[data-theme="bls-light"] button:focus-visible{outline-color:#4f7d00}
-html[data-theme="bls-light"] .bsheet{box-shadow:0 -6px 24px rgba(0,0,0,.14)}
 html[data-theme="bls-light"] .leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
 """}
 
@@ -216,12 +214,7 @@ html[data-theme="{n}"] .board,html[data-theme="{n}"] .disrupt,html[data-theme="{
 html[data-theme="{n}"] .badge,html[data-theme="{n}"] .lines button[aria-pressed="true"],html[data-theme="{n}"] .row .line .mi,html[data-theme="{n}"] .sheettitle .mi{{box-shadow:none}}
 html[data-theme="{n}"] .modes button[aria-pressed="true"],html[data-theme="{n}"] .views button[aria-pressed="true"],html[data-theme="{n}"] .toggles button[aria-pressed="true"]{{box-shadow:none}}
 """
-PANEL = {"light": "0 1px 2px rgba(0,0,0,.06),0 4px 16px -8px rgba(0,0,0,.12)",
-         "carpostal": "0 1px 2px rgba(60,45,0,.12),0 6px 18px -10px rgba(60,45,0,.35)",
-         "bls": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)",
-         "cff-dark": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)",
-         "carpostal-dark": "0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px -18px rgba(0,0,0,.9)",
-         "bls-light": "0 1px 2px rgba(0,0,0,.06),0 4px 16px -8px rgba(0,0,0,.12)"}
+PANEL = {n: "none" for n in THEMES}
 
 for NAME, T in THEMES.items():
     out = pathlib.Path(__file__).resolve().parent.parent.joinpath(f"theme-{NAME}.css")
