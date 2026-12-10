@@ -65,6 +65,7 @@
     dot: $("#dot"), sync: $("#syncText"), bar: $("#bar"),
     clock: $("#clock"), date: $("#date"), modes: $("#modes"),
     geo: $("#geo"), lines: $("#lines"), notice: $("#notice"), disrupt: $("#disrupt"), label: $("#stationLabel"),
+    timenav: $("#timenav"), earlierDeps: $("#earlierDeps"), nowDeps: $("#nowDeps"), pastNote: $("#pastNote"),
   };
 
   const fmtTime = new Intl.DateTimeFormat("fr-CH", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
@@ -81,6 +82,9 @@
     nextSync: 0,
     ctrl: null,
     error: null,
+    from: 0, // PLUS TÔT: also list departures since this time (ms); 0 = live default (upcoming only)
+    pastN: 0,
+    pastBusy: false,
   };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -310,14 +314,18 @@
   function renderRows() {
     const now = Date.now();
     renderModes();
+    // Departed runs are listed only after PLUS TÔT (scheduled at or after state.from), above the live ones.
+    const past = (d) => state.from && !pending(d, now) && d.sched >= state.from;
     const inMode = state.deps
-      .filter((d) => pending(d, now))
+      .filter((d) => pending(d, now) || past(d))
       .filter((d) => state.mode === "all" || d.mode === state.mode);
-    renderLines(inMode);
-    const visible = inMode
-      .filter((d) => !state.line || lineKey(d) === state.line)
-      .slice(0, MAX_ROWS);
+    renderLines(inMode.filter((d) => pending(d, now)));
+    const inLine = inMode.filter((d) => !state.line || lineKey(d) === state.line);
+    const gone = inLine.filter(past), live = inLine.filter((d) => pending(d, now)).slice(0, MAX_ROWS);
+    const visible = gone.concat(live);
     state.visible = visible;
+    state.pastN = gone.length;
+    renderTimeNav(now);
 
     if (!state.deps.length && !state.error) {
       el.rows.innerHTML = state.lastSync
@@ -329,33 +337,34 @@
       el.rows.innerHTML = `<div class="msg">AUCUN DÉPART PRÉVU</div>`;
     } else {
       el.rows.innerHTML = visible.map((d, i) => {
-        const cd = countdown(d.expected - now);
+        const was = i < gone.length, cd = was ? { text: "parti", cls: "gone" } : countdown(d.expected - now);
         const late = d.delay != null && d.delay > 0;
         const delayTxt = d.delay == null ? "—" : d.delay > 0 ? `+${d.delay} min` : "à l'heure";
         const delayCls = late ? (d.delay >= 5 ? "on big" : "on") : "";
-        return `<div class="row tap${cd.cls === "gone" ? " gone" : ""}${d.flash ? " flash" : ""}" role="row" tabindex="0" data-i="${i}" aria-label="${esc(`${d.c} ${d.n} vers ${d.to}, ${fmtTime.format(d.sched)} — voir les arrêts`)}">
+        const nowLine = gone.length && i === gone.length ? `<div class="nowline" role="row"><span role="cell">MAINTENANT · ${fmtTime.format(now)}</span></div>` : "";
+        return `${nowLine}<div class="row tap${cd.cls === "gone" ? " gone" : ""}${was ? " past" : ""}${d.flash ? " flash" : ""}" role="row" tabindex="0" data-i="${i}" aria-label="${esc(`${d.c} ${d.n} vers ${d.to}, ${fmtTime.format(d.sched)} — voir les arrêts`)}">
           <span class="line" role="cell">${vehicle(d.type, esc(MODE_LABEL[d.type]))}<span class="badge ${d.type}"${opStyle(d)}><span class="c">${esc(d.c)}</span>${d.n ? `<span class="n">${esc(d.n)}</span>` : ""}</span>${d.opLabel ? `<span class="op">${esc(d.opLabel)}</span>` : ""}</span>
           <span class="dest" role="cell">${esc(d.to)}${subStop(d) ? `<small>DEP. ${esc(subStop(d).toUpperCase())}${d.estimated ? ` · <b class="est" title="L'horaire open data fait partir cette course de ${esc(d.estimated.via)} ; heure à ${esc(subStop(d))} estimée (−5 min).">HEURE ESTIMÉE</b> · ${esc(d.estimated.via.split(",").slice(1).join(",").trim().toUpperCase())} ${fmtTime.format(d.estimated.viaTs * 1000)}` : ""}</small>` : ""}${feats(d)}</span>
           <span class="cdw r" role="cell"><span class="cd ${cd.cls}">${cd.text}</span></span>
           <span class="meta">
             <span class="sched r${late ? " late" : ""}" role="cell">${d.estimated ? "~" : ""}${fmtTime.format(d.sched)}</span>
-            <span class="delay r ${delayCls}" role="cell">${delayTxt}</span>
+            <span class="delay r ${delayCls}" role="cell"${was && d.delay == null ? ` title="Aucun retard publié pour ce départ passé : heure prévue seulement"` : ""}>${delayTxt}</span>
             <span class="pf r${d.platformChanged ? " chg" : ""}" role="cell" title="${d.platformChanged ? "Changement de voie" : "Voie"}">${d.platform ? `<span class="pfl">${d.mode === "train" ? "VOIE" : "QUAI"} </span>${d.platformChanged ? `<s class="pfold">${esc(d.planned)}</s>` : ""}${esc(d.platform)}${d.platformChanged ? "!" : ""}` : "—"}</span>
           </span>
         </div>`;
       }).join("");
     }
 
-    const delayed = visible.filter((d) => d.delay > 0);
-    const changed = visible.filter((d) => d.platformChanged);
+    const delayed = live.filter((d) => d.delay > 0);
+    const changed = live.filter((d) => d.platformChanged);
     const parts = [];
     if (delayed.length) parts.push(`${delayed.length} RETARD${delayed.length > 1 ? "S" : ""} · MAX +${Math.max(...delayed.map((d) => d.delay))} MIN`);
     if (changed.length) parts.push(`${changed.length} CHANGEMENT${changed.length > 1 ? "S" : ""} DE VOIE`);
-    const dis = disruptionsOf(visible);
+    const dis = disruptionsOf(live);
     const disNow = dis.filter((x) => x.current).length;
     if (disNow) parts.push(`${disNow} PERTURBATION${disNow > 1 ? "S" : ""}`);
     renderDisrupt(dis);
-    enrich(visible.slice(0, 24));
+    enrich(live.slice(0, 24));
     el.alerts.textContent = parts.length ? `${disNow ? "[ALERT]" : "[WARN]"} ${parts.join(" · ")}` : (state.lastSync ? "TRAFIC NOMINAL" : "");
     el.alerts.classList.toggle("clear", !parts.length);
   }
@@ -380,6 +389,32 @@
     el.bar.style.width = `${pct * 100}%`;
   }
 
+  // ---------- earlier departures (PLUS TÔT / MAINTENANT) ----------
+  const PAST_STEP = 30 * 60000, PAST_MAX = 3 * 3600000;
+  function renderTimeNav(now) {
+    el.timenav.hidden = !state.station;
+    el.nowDeps.hidden = el.pastNote.hidden = !state.from;
+    el.earlierDeps.disabled = state.pastBusy || (!!state.from && now - state.from >= PAST_MAX - 60000);
+    el.earlierDeps.textContent = state.pastBusy ? "CHARGEMENT…" : "↑ PLUS TÔT";
+    // Past runs: timetable times; a delay is shown only where the source still publishes one.
+    el.pastNote.textContent = state.from ? `DEPUIS ${fmtTime.format(state.from)} · PASSÉS : HORAIRE PRÉVU, RETARD SI PUBLIÉ` : "";
+  }
+  el.earlierDeps.addEventListener("click", () => {
+    const now = Date.now();
+    const f = Math.max(Math.ceil((now - PAST_MAX) / 60000) * 60000, Math.floor(((state.from || now) - PAST_STEP) / 60000) * 60000);
+    if (state.pastBusy || (state.from && f >= state.from)) return;
+    state.from = f;
+    state.pastBusy = true;
+    renderRows();
+    load();
+  });
+  el.nowDeps.addEventListener("click", () => {
+    state.from = 0;
+    state.pastBusy = false;
+    renderRows();
+    load();
+  });
+
   let timer = null;
   async function load() {
     if (!state.station) return;
@@ -390,6 +425,7 @@
     renderStatus();
     const ids = state.station.ids || [state.station.id];
     const params = new URLSearchParams({ ids: ids.join(","), auto: state.station.ids ? "0" : "1" });
+    if (state.from) params.set("from", String(Math.floor(state.from / 1000)));
     const forId = state.station.id;
     try {
       const res = await ttFetch(`api/board?${params}`, { signal: ctrl.signal, cache: "no-store" });
@@ -424,6 +460,7 @@
     } finally {
       if (state.ctrl === ctrl) {
         state.ctrl = null;
+        state.pastBusy = false;
         const wait = state.error ? RETRY_MS : REFRESH_MS;
         state.nextSync = Date.now() + wait;
         timer = setTimeout(load, wait);
@@ -438,6 +475,8 @@
     const group = !st.ids && STATION_GROUPS.find((g) => g.id === st.id);
     if (group) st = { ...st, ids: group.ids };
     state.station = st;
+    state.from = 0;
+    state.pastBusy = false;
     pfSeen = new Map();
     state.deps = [];
     state.lastSync = 0;
@@ -919,7 +958,7 @@
   setInterval(() => {
     const now = Date.now();
     const vis = state.visible || [];
-    if (vis.some((d) => !pending(d, now))) return renderRows();
+    if (vis.slice(state.pastN).some((d) => !pending(d, now))) return renderRows();
     vis.forEach((d, i) => {
       if (d.expected - now > 61000) return;
       const node = el.rows.querySelector(`.row[data-i="${i}"] .cd`);

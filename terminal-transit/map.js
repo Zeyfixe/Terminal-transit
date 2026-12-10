@@ -274,18 +274,35 @@
   }
 
   // quick: road/rail routing only, without the line's OSM itinerary lookup (slower); marked l.quick until replaced.
+  function shapeUrl(l, quick) {
+    const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
+    const b = l.b, ref = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
+      : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
+    return { url: `api/shape?mode=${l.geom}${quick ? "" : ref}&pts=${encodeURIComponent(pts)}`, ref };
+  }
+  function applyD(l, d, quick, ref) {
+    if (!(d && d.coords && d.coords.length > 1 && d.source !== "straight")) return false;
+    l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; l.quick = !!(quick && ref); measure(l); remember(l);
+    return true;
+  }
   async function shape(l, quick) {
     if (!l.geom) { l.source = "water"; return; }
     if (reuse(l)) { l.quick = false; return; }
     try {
-      const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
-      const b = l.b, ref = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
-        : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
-      const line = quick ? "" : ref;
-      const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
-      const d = await res.json();
-      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; l.quick = !!(quick && ref); measure(l); remember(l); }
+      const { url, ref } = shapeUrl(l, quick);
+      const res = await ttFetch(url);
+      applyD(l, await res.json(), quick, ref);
     } catch { /* keep straight fallback */ }
+  }
+  // A shape stored by an earlier visit (localStorage, 7 days), without any request: line itinerary first, else routing.
+  function peek(l) {
+    if (!l.geom || !window.ttShapePeek) return false;
+    for (const quick of [false, true]) {
+      const { url, ref } = shapeUrl(l, quick);
+      if (quick && !ref) break;
+      if (applyD(l, window.ttShapePeek(url), quick, ref)) return true;
+    }
+    return false;
   }
 
   const PAST = "#55524b";
@@ -397,6 +414,7 @@
       const approx = legs.some((l) => !l.walk && (l.source === "straight" || l.source === "water" || l.gaps));
       el.note.classList.toggle("warn", approx);
     };
+    legs.forEach((l) => { if (!l.walk && (l.source === "straight" || !l.source) && !reuse(l)) peek(l); });
     draw();
     const trail = L.polyline([], { color: C.past, weight: 4, opacity: 1, interactive: false }).addTo(layer);
     const stopMk = pts.map((p) => ({ p, maj: p.kind === "major", m: L.circleMarker(p.ll, p.kind === "major"
@@ -540,5 +558,5 @@
   el.close.addEventListener("click", close);
   el.modal.addEventListener("click", (e) => { if (e.target === el.modal) close(); });
   document.addEventListener("keydown", (e) => { if (!el.modal.hidden && e.key === "Escape") { e.stopPropagation(); close(); } }, true);
-  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, reuse, remember, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
+  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, peek, reuse, remember, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
 })();

@@ -11,7 +11,7 @@
     form: $("#tripForm"), from: $("#from"), to: $("#to"), swap: $("#swap"), fromGeo: $("#fromGeo"),
     timeMode: $("#timeMode"), date: $("#tDate"), time: $("#tTime"), now: $("#tNow"),
     title: $("#tripTitle"), label: $("#tripLabel"), alerts: $("#tripAlerts"), dot: $("#tripDot"), sync: $("#tripSync"),
-    rows: $("#tripRows"), modes: $("#tripModes"), later: $("#later"), earlier: $("#earlier"),
+    rows: $("#tripRows"), modes: $("#tripModes"), later: $("#later"), earlier: $("#earlier"), tripNow: $("#tripNow"),
   };
 
   const state = {
@@ -318,6 +318,7 @@
     const t = zurichParts(last.from.departureTimestamp * 1000 + 60000);
     search({ ...state.query, date: t.date, time: t.time, isArrival: false }, { append: 1 });
   });
+  el.tripNow.addEventListener("click", () => el.now.click());
   el.earlier.addEventListener("click", async () => {
     const first = state.conns[0], q = state.query;
     if (!first || !q || state.earlierBusy) return;
@@ -479,7 +480,7 @@
         const changed = (c.sections || []).some((s) => s.journey && ((stopInfo(s.departure, "dep") || {}).platformChanged || (stopInfo(s.arrival, "arr") || {}).platformChanged));
         return `<div class="conn${open ? " open" : ""}${cd.cls === "gone" ? " gone" : ""}" role="listitem">
           <button type="button" class="trow" data-key="${esc(key)}" aria-expanded="${open}">
-            <span class="c-dep">${c.estimated ? "<i class='tilde'>~</i>" : ""}${timeCell(dep)}<span class="cd ${cd.cls}">${cd.text}</span>${c.estimated ? `<span class="est">HEURE ESTIMÉE</span>` : ""}${beforeReq(c)}${c.originOffset ? `<span class="orig">DEP. ${esc(c.originOffset.name.split(",").slice(1).join(",").trim().toUpperCase() || c.originOffset.name.toUpperCase())} · ${c.originOffset.m} M</span>` : ""}</span>
+            <span class="c-dep">${c.estimated ? "<i class='tilde'>~</i>" : ""}${timeCell(dep)}<span class="cd ${cd.cls}">${cd.text}</span>${c.estimated ? `<span class="est">HEURE ESTIMÉE</span>` : ""}${beforeReq(c)}${cd.cls === "gone" ? `<span class="est before" title="Connexion déjà partie : horaire prévu, retards affichés seulement s'ils ont été publiés">PASSÉE · HORAIRE</span>` : ""}${c.originOffset ? `<span class="orig">DEP. ${esc(c.originOffset.name.split(",").slice(1).join(",").trim().toUpperCase() || c.originOffset.name.toUpperCase())} · ${c.originOffset.m} M</span>` : ""}</span>
             <span class="c-arr">${timeCell(arr)}</span>
             <span class="c-dur r">${durText(c.duration)}</span>
             <span class="c-tr r${tr ? "" : " direct"}">${tr ? `${tr} CORRESP.` : "DIRECT"}</span>
@@ -494,6 +495,8 @@
     el.later.hidden = el.earlier.hidden = !state.conns.length;
     el.later.disabled = el.earlier.disabled = !!state.loading || state.earlierBusy;
     el.earlier.textContent = state.earlierBusy ? "CHARGEMENT…" : "↑ PLUS TÔT";
+    // Back to "now" once earlier, departed or timed connections are listed (same as the form's MAINTENANT).
+    el.tripNow.hidden = !state.conns.length || !(state.query && (state.query.time || state.conns.some((c) => c.from.departureTimestamp * 1000 < now - 30000)));
     if (pendingInfo.length) Promise.all([...new Set(pendingInfo)].map(TT.getInfo)).then(() => renderRows());
 
     const delayed = state.conns.filter((c) => (c.sections || []).some((s) => s.journey && ((stopInfo(s.departure, "dep") || {}).delay > 0)));

@@ -23,7 +23,7 @@
 
   let map = null, gRoutes, gStops, gVeh, gHome, tick = 0, fitted = null;
   let runs = [], sel = null, lsheet = null; // sel = { line, run }
-  let view = { stops: [], mode: "", need: 0, done: 0, ok: 0, fail: 0, at: 0, from: 0, to: 0 }, moveT = 0, shapeGen = 0, loadGen = 0;
+  let view = { stops: [], mode: "", need: 0, done: 0, ok: 0, fail: 0, at: 0, from: 0, to: 0 }, moveT = 0, settleT = 0, shapeGen = 0, loadGen = 0;
   let finding = false, anim = false;
   const loading = () => finding || view.done < view.need;
   const tripMem = new Map(), shapeMem = new Map(), markers = new Map();
@@ -133,7 +133,10 @@
   function geoFill(leg) {
     const sh = shapeMem.get(shapeKey(leg));
     if (sh) { leg.coords = sh.coords; leg.source = sh.source; M.measure(leg); return true; }
-    return M.reuse(leg);
+    if (M.reuse(leg)) return true;
+    // Shape stored by an earlier visit: drawn at once, without waiting for the zone's timetables and shaping pass.
+    if (M.peek(leg)) { shapeMem.set(shapeKey(leg), { coords: leg.coords, source: leg.source, quick: !!leg.quick }); return true; }
+    return false;
   }
   const bboxOf = (pl) => pl.reduce((b, p) => { const c = p.station.coordinate; return [Math.min(b[0], c.x), Math.min(b[1], c.y), Math.max(b[2], c.x), Math.max(b[3], c.y)]; }, [90, 180, -90, -180]);
 
@@ -268,7 +271,9 @@
     const gen = ++shapeGen;
     if (!map || map.getZoom() < 11) return;
     // Selected line first, then lines running within the hour, then idle lines (dotted, e.g. at night): all get shaped.
-    const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || !!p.later - !!q.later || (q.d.type === "train") - (p.d.type === "train"));
+    // Within each group, lines crossing the current view are shaped before those off-screen.
+    const vb = map.getBounds().pad(0.1), vis = new Map(), seen = (r) => { if (!vis.has(r)) vis.set(r, r.leg.stops.some((p) => vb.contains(p.ll))); return vis.get(r); };
+    const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || seen(q) - seen(p) || !!p.later - !!q.later || (q.d.type === "train") - (p.d.type === "train"));
     const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && (r.leg.source !== rep.leg.source || !!r.leg.quick !== !!rep.leg.quick)) fitOnto(r, rep); });
     const todo = [];
     reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } if ((!sh || sh.quick) && rep.leg.geom) { const f = shapeTry.get(shapeKey(rep.leg)); if (!f || (f.n < 3 && Date.now() >= f.at)) todo.push(rep); } });
@@ -323,14 +328,25 @@
     return kept;
   }
 
-  let trail = null;
+  let trail = null, routeSig = "", homeSig = "";
+  const cids = new WeakMap();
+  let cidN = 0;
+  const cid = (a) => { let n = cids.get(a); if (!n) cids.set(a, (n = ++cidN)); return n; };
   function draw() {
-    selTaps = [];
     const C = M.pal();
-    gRoutes.clearLayers(); gStops.clearLayers(); gHome.clearLayers();
-    trail = null;
-    const has = !!sel, detail = view.mode === "detail";
+    const has = !!sel, detail = view.mode === "detail", now = Date.now();
     const ordered = routesByDir().sort((a, b) => (a.line === (sel && sel.line)) - (b.line === (sel && sel.line)));
+    const onRun = (r) => runs.find((x) => x.key === sel.run && x.line === r.line && x.d.to === r.d.to && within(x.leg, r.leg)) || r;
+    // Rebuilding every canvas path on each pan or timetable update caused the frame drops: routes are rebuilt
+    // only when what they show changes (lines, traces, selection, passed stops, theme, zoom level class).
+    const sig = [has && sel.line, has && sel.run, detail, C.route, C.sel, C.bg, C.past, C.pastFill].concat(ordered.map((r) => {
+      const v = has && r.line === sel.line ? vehState(onRun(r), now) : null;
+      return `${r.key}:${cid(r.leg.coords)}:${r.leg.source}:${r.later ? 1 : 0}${v ? `:${v.state}${v.i}` : ""}`;
+    })).join("|");
+    if (sig !== routeSig) { routeSig = sig; selTaps = []; gRoutes.clearLayers(); gStops.clearLayers(); trail = null; drawRoutes(C, has, detail, ordered, onRun); }
+    drawHome(C, has, detail, ordered);
+  }
+  function drawRoutes(C, has, detail, ordered, onRun) {
     ordered.forEach((r) => {
       const on = has && r.line === sel.line, train = r.d.type === "train";
       const dash = detail && (r.leg.source === "straight" || r.leg.source === "water") ? "8 6" : null;
@@ -340,10 +356,11 @@
       // A line with no run within the hour is drawn only once it follows the streets/tracks; meanwhile only its stops show.
       if (r.later && !on && r.leg.source === "straight") return;
       if (on) L.polyline(r.leg.coords, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
-      // Route lines are inert: taps fall through to the map (stop hit test / close details).
-      const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt", interactive: false }, style)).addTo(gRoutes);
+      // Route lines are inert: taps fall through to the map (stop hit test / close details). Unselected lines are
+      // simplified a little more on screen (1.5 px tolerance, Leaflet default 1); the stored trace is untouched.
+      const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt", interactive: false, smoothFactor: on ? 1 : 1.5 }, style)).addTo(gRoutes);
       if (on) {
-        const run = runs.find((x) => x.key === sel.run && x.line === r.line && x.d.to === r.d.to && within(x.leg, r.leg)) || r;
+        const run = onRun(r);
         // Part already travelled by the selected run: grey trail (updated in update()) and grey stops.
         if (!trail || sel.run === run.key) { trail = L.polyline([], { color: C.past, weight: 6, opacity: 1, lineCap: "butt", interactive: false }).addTo(gRoutes); trail.run = run.key; }
         const v = vehState(run, Date.now()), gone = (i) => v.state === "done" || (v.state === "moving" && i <= v.i);
@@ -358,6 +375,8 @@
         taps.forEach((t) => L.circleMarker([t.coordinate.x, t.coordinate.y], { radius: HIT, stroke: false, fillOpacity: 0 }).on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(t); }).addTo(gStops));
       } else if (!has) pl.bringToBack();
     });
+  }
+  function drawHome(C, has, detail, ordered) {
     // Every stop served by a drawn line, not only the sampled zone stops, is shown and tappable.
     const known = new Set(view.stops.concat(selTaps).map((s) => s.name)), vb = map.getBounds().pad(0.25), lineStops = [];
     ordered.forEach((r) => {
@@ -369,6 +388,12 @@
       });
     });
     tapStops = view.stops.concat(selTaps, lineStops);
+    const ss = stopSel && stopSel.st.coordinate;
+    const hs = [has, detail, C.route, C.bg, C.sel, ss ? `${ss.x},${ss.y}` : ""].concat(view.stops.concat(lineStops).map((st) => `${st.name}@${st.coordinate.x},${st.coordinate.y}${st.icon}`)).join("|");
+    if (hs !== homeSig) { homeSig = hs; gHome.clearLayers(); drawStops(C, has, detail, lineStops, ss); }
+    notes(detail);
+  }
+  function drawStops(C, has, detail, lineStops, ss) {
     view.stops.concat(lineStops).forEach((st) => {
       const ll = [st.coordinate.x, st.coordinate.y];
       L.circleMarker(ll, { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8, interactive: false }).addTo(gHome);
@@ -377,8 +402,9 @@
         .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(st); })
         .bindTooltip(esc(st.name), { direction: "top", className: "maptip" }).addTo(gHome);
     });
-    const ss = stopSel && stopSel.st.coordinate;
     if (ss && ss.x != null) L.circleMarker([ss.x, ss.y], { radius: 7, color: C.sel, weight: 3, fillColor: C.bg, fillOpacity: 1, interactive: false }).addTo(gHome);
+  }
+  function notes(detail) {
     const srcs = [...new Set(runs.map((r) => M.SRC[r.leg.source] || r.leg.source))];
     // Name every line whose trace is not a line-specific route instead of hiding the gap.
     const gapOf = (l, r) => r && r.later && l.source === "straight" && !(sel && sel.line === r.line) ? "SANS COURSE, TRACÉ EN CALCUL (ARRÊTS SEULS)" : l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
@@ -717,7 +743,9 @@
       el.msg.append(b); el.msg.hidden = false;
       return;
     }
-    map = L.map(el.canvas, { zoomControl: false, attributionControl: true, zoomSnap: 0.5, preferCanvas: true, minZoom: 7, maxBounds: L.latLngBounds(CH).pad(0.6) });
+    map = L.map(el.canvas, { zoomControl: false, attributionControl: true, zoomSnap: 0.5, preferCanvas: true,
+      // Lines are drawn 40% beyond the view (20% on phones) so a quick pan shows routes instead of blank edges.
+      renderer: L.canvas({ padding: COARSE ? 0.2 : 0.4 }), minZoom: 7, maxBounds: L.latLngBounds(CH).pad(0.6) });
     L.control.zoom({ position: "topright" }).addTo(map);
     const Ch = L.Control.extend({ options: { position: "topright" }, onAdd() {
       const b = L.DomUtil.create("button", "leaflet-bar mapch");
@@ -748,11 +776,14 @@
     gRoutes = L.layerGroup().addTo(map); gStops = L.layerGroup().addTo(map); gHome = L.layerGroup().addTo(map); gVeh = L.layerGroup().addTo(map);
     map.on("click", (e) => { if (tapStop(e.latlng, HIT + 8)) return; if (sel) choose(null); else if (stopSel) closeStop(); });
     // While the map animates, leave markers alone (Leaflet moves them); reconcile once it stops.
-    map.on("movestart zoomstart", () => { anim = true; });
+    map.on("movestart zoomstart", () => { anim = true; clearTimeout(settleT); clearTimeout(moveT); });
+    // Rapid pans: Leaflet keeps translating the drawn canvas; the layers are reconciled once the view has settled
+    // for 120 ms, and zone timetables/traces are fetched after 400 ms without movement.
     map.on("moveend", () => {
       anim = false;
       if (el.view.hidden) return;
-      compute(); draw(); update(); if (!sel) panel();
+      clearTimeout(settleT);
+      settleT = setTimeout(() => { if (anim || el.view.hidden) return; compute(); draw(); update(); if (!sel) panel(); }, 120);
       clearTimeout(moveT); moveT = setTimeout(() => { if (!el.view.hidden && !anim) build(); }, 400);
     });
     el.msg.hidden = true;

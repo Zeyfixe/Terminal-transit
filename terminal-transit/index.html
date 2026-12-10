@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://transport.opendata.ch">
-<link rel="stylesheet" href="style.css?v=20261210-13">
+<link rel="stylesheet" href="style.css?v=20261210-14">
 <link rel="stylesheet" href="theme-light.css?v=20261210-12">
 <link rel="stylesheet" href="theme-carpostal.css?v=20261210-12">
 <link rel="stylesheet" href="theme-bls.css?v=20261210-12">
@@ -72,6 +72,12 @@
   <div class="disrupt" id="disrupt" role="status" aria-live="polite" hidden></div>
 
   <div class="lines" id="lines" aria-label="Lignes desservies" hidden></div>
+
+  <div class="timenav" id="timenav" hidden>
+    <button type="button" id="earlierDeps" class="ghost" aria-label="Afficher les départs plus tôt">↑ PLUS TÔT</button>
+    <span id="pastNote" class="pastnote" hidden></span>
+    <button type="button" id="nowDeps" class="ghost" hidden aria-label="Revenir aux prochains départs en temps réel">MAINTENANT ↓</button>
+  </div>
 
   <nav class="modes" id="modes" aria-label="Mode de transport"></nav>
 
@@ -130,6 +136,7 @@
     <nav class="modes" id="tripModes" aria-label="Type de connexion"></nav>
     <div class="tripmore">
       <button type="button" id="earlier" class="ghost" hidden aria-label="Connexions plus tôt">↑ PLUS TÔT</button>
+      <button type="button" id="tripNow" class="ghost" hidden aria-label="Revenir aux connexions à partir de maintenant">MAINTENANT ↓</button>
     </div>
     <div class="board trips" role="list" aria-label="Connexions">
       <div class="trow head" aria-hidden="true">
@@ -217,10 +224,10 @@
     <footer class="guide-foot"><button type="button" class="guide-ok" id="guideOk" data-guide-close>COMPRIS</button></footer>
   </div>
 </div>
-<script src="api.js?v=20261210-11"></script>
-<script src="app.js?v=20261210-11"></script>
-<script src="trip.js?v=20261210-11"></script>
-<script src="map.js?v=20261210-11"></script>
-<script src="live.js?v=20261210-13"></script>
+<script src="api.js?v=20261210-14"></script>
+<script src="app.js?v=20261210-14"></script>
+<script src="trip.js?v=20261210-14"></script>
+<script src="map.js?v=20261210-14"></script>
+<script src="live.js?v=20261210-14"></script>
 </body>
 </html>

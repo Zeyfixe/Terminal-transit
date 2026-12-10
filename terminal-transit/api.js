@@ -111,7 +111,7 @@
         const v = await fn();
         const e = { t: nowS(), v };
         mem.set(key, e);
-        if (persist) { try { localStorage.setItem(LS + key, JSON.stringify(e)); } catch {} }
+        if (persist) store(LS + key, JSON.stringify(e));
         return [v, false];
       } catch (err) {
         if (hit && now - hit.t < STALE_MAX) return [hit.v, true];
@@ -122,6 +122,28 @@
     })();
     inflight.set(key, p);
     return p;
+  }
+  // localStorage holds ~5 MB: when it is full, the oldest persisted entries are dropped and the write retried once.
+  function store(k, s) {
+    try { localStorage.setItem(k, s); return; } catch {}
+    try {
+      const old = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const x = localStorage.key(i);
+        if (!x || !x.startsWith(LS) || x === k) continue;
+        let t = 0;
+        try { t = JSON.parse(localStorage.getItem(x)).t || 0; } catch {}
+        old.push([t, x]);
+      }
+      old.sort((a, b) => a[0] - b[0]);
+      let freed = 0;
+      for (const [, x] of old) {
+        freed += (localStorage.getItem(x) || "").length;
+        localStorage.removeItem(x);
+        if (freed > 2 * s.length + 200000) break;
+      }
+      localStorage.setItem(k, s);
+    } catch {}
   }
   // purge expired persistent entries (shapes 7 d, companion stops 1 d)
   try {
@@ -206,7 +228,24 @@
     return out.sort((a, b) => depTs(a) - depTs(b));
   }
 
-  async function board(ids, auto) {
+  // Earlier departures (PLUS TÔT): the timetable from `from` (epoch s) up to now, paged. Past runs carry a
+  // delay/prognosis only where the source still publishes one; otherwise they are scheduled times only.
+  const fetchPast = (sid, dt) => cached(`past:${sid}:${dt}`, 120,
+    () => getJSON(`${API}/stationboard?${enc([["id", sid], ["datetime", dt], ["limit", "80"], ...modeQ(ALL_MODES), ...fieldQ(FIELDS)])}`, 15000));
+  async function pastDeps(sid, from) {
+    const out = [], now = nowS();
+    let t = from;
+    for (let i = 0; i < 5; i++) {
+      const list = ((await fetchPast(sid, zdt(t)))[0].stationboard) || [];
+      list.forEach((d) => { const ts = depTs(d); if (ts >= from && ts < now) out.push(d); });
+      const last = Math.max(0, ...list.map(depTs));
+      if (list.length < 2 || last >= now || last <= t) break;
+      t = last;
+    }
+    return out;
+  }
+
+  async function board(ids, auto, from = 0) {
     const safe = (p) => p.then((v) => v, () => null);
     let recent = ids.map((i) => safe(fetchRecent(i)));
     let results = await Promise.all(ids.map((i) => safe(fetchBoard(i))));
@@ -221,6 +260,7 @@
       }
     }
     recent = await Promise.all(recent);
+    const past = from ? await Promise.all(ids.map((i) => pastDeps(i, from).catch(() => []))) : [];
     const now = nowS();
     const stops = [], errors = [], seen = new Set();
     let deps = [], stale = false;
@@ -232,7 +272,7 @@
       const st = data.station || {};
       stops.push({ id: st.id || sid, name: st.name || "", coordinate: st.coordinate });
       const back = ((recent[n] && recent[n][0].stationboard) || []).filter((d) => expTs(d) >= now);
-      for (const d of (data.stationboard || []).concat(back)) {
+      for (const d of (data.stationboard || []).concat(back, past[n] || [])) {
         const key = JSON.stringify([d.category, d.number, d.to, depTs(d)]);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -702,25 +742,39 @@
     return out;
   }
 
-  async function shape(q) {
+  function shapeReq(q) {
     const mode = q.get("mode") || "road";
     const k = q.get("kind"), kind = OSM_ROUTES[k] && (k === "train" ? mode === "rail" : mode === "road") ? k : "", ref = (q.get("ref") || "").trim();
     const lineRef = kind && REF_RE.test(ref) ? ref : "";
     const pts = (q.get("pts") || "").split(";").filter(Boolean).map((pair) => pair.split(",").map((v) => +(+v).toFixed(5)));
     if (!["road", "rail", "foot"].includes(mode) || pts.length < 2 || pts.length > 80
-      || pts.some((p) => p.length !== 2 || p.some((v) => !Number.isFinite(v)))) {
-      return { status: 400, body: { error: "mode and 2-80 pts required" } };
-    }
+      || pts.some((p) => p.length !== 2 || p.some((v) => !Number.isFinite(v)))) return null;
+    return { mode, kind, lineRef, pts, key: `shape5:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}` };
+  }
+  const SHAPE_TTL = 7 * 86400;
+  // Stored coordinates are rounded to 1e-5° (~1 m): same drawn route, about a third less storage.
+  const compact = (d) => (d && Array.isArray(d.coords) ? Object.assign({}, d, { coords: d.coords.map((c) => [+(+c[0]).toFixed(5), +(+c[1]).toFixed(5)]) }) : d);
+  async function shape(q) {
+    const r = shapeReq(q);
+    if (!r) return { status: 400, body: { error: "mode and 2-80 pts required" } };
     try {
-      const key = `shape5:${mode}:${lineRef ? `${kind}:${lineRef}:` : ""}${pts.join(";")}`;
-      const [data] = await cached(key, 7 * 86400, () => routeShape(mode, pts, kind, lineRef), true);
+      const [data] = await cached(r.key, SHAPE_TTL, async () => compact(await routeShape(r.mode, r.pts, r.kind, r.lineRef)), true);
       // Overpass was unreachable: keep the router shape for this visit only, retry the line itinerary next time.
-      if (data.retry) { mem.delete(key); try { localStorage.removeItem(LS + key); } catch {} }
+      if (data.retry) { mem.delete(r.key); try { localStorage.removeItem(LS + r.key); } catch {} }
       return { status: 200, body: data };
     } catch (e) {
-      return { status: 200, body: { coords: pts, source: "straight", error: String(e.message || e) } };
+      return { status: 200, body: { coords: r.pts, source: "straight", error: String(e.message || e) } };
     }
   }
+  // Synchronous lookup of a shape already stored (memory or localStorage), no network: the map draws known
+  // routes as soon as a run is listed, instead of after every timetable of the zone has loaded.
+  window.ttShapePeek = (path) => {
+    const r = shapeReq(new URL(path, location.href).searchParams);
+    if (!r) return null;
+    let hit = mem.get(r.key);
+    if (!hit) try { const s = localStorage.getItem(LS + r.key); if (s) { hit = JSON.parse(s); mem.set(r.key, hit); } } catch {}
+    return hit && hit.v && !hit.v.retry && nowS() - hit.t < SHAPE_TTL ? hit.v : null;
+  };
 
   // ---------- stations ----------
   async function search(q) {
@@ -760,7 +814,8 @@
       if (name === "board") {
         const ids = (q.get("ids") || "").split(",").filter((i) => /^\d+$/.test(i.trim())).slice(0, 6);
         if (!ids.length) return { status: 400, body: { error: "ids required" } };
-        return { status: 200, body: await board(ids, q.get("auto") === "1") };
+        const from = Math.floor(+q.get("from") || 0), now = nowS();
+        return { status: 200, body: await board(ids, q.get("auto") === "1", from > now - 6 * 3600 && from < now ? from : 0) };
       }
       if (name === "search") return await search(q);
       if (name === "connections") return await connections(q);
