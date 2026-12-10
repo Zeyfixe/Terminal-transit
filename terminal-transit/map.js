@@ -60,7 +60,7 @@
   const GEOM = { bus: "road", tram: "road", train: "rail", metro: "rail", cable: "rail", boat: null };
   const SRC = {
     "osm-route": "ITINÉRAIRE DE LIGNE OSM (NON OFFICIEL)", "osrm-driving": "ROUTAGE ROUTIER ESTIMÉ (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
-    "brouter-rail": "ROUTAGE FERROVIAIRE ESTIMÉ (BROUTER)", straight: "SANS GÉOMÉTRIE (LIGNE DIRECTE)", water: "SANS GÉOMÉTRIE (LIGNE DIRECTE SUR LE LAC)",
+    "brouter-rail": "ROUTAGE FERROVIAIRE ESTIMÉ (BROUTER)", "orr-rail": "ROUTAGE FERROVIAIRE ESTIMÉ (OPENRAILROUTING)", straight: "SANS GÉOMÉTRIE (LIGNE DIRECTE)", water: "SANS GÉOMÉTRIE (LIGNE DIRECTE SUR LE LAC)",
   };
 
   // Legs with their stops [{ll, t, name, kind}] in travel order.
@@ -240,6 +240,7 @@
   const lineOf = (l) => (l.b ? `${l.b.type}|${l.b.c}|${l.b.n}` : "");
   const usable = (l) => l.b && l.coords && l.coords.length > 1 && l.source !== "straight" && l.source !== "water" && !l.gaps && !l.quick;
   function remember(l) {
+    keepRail(l);
     if (!usable(l)) return;
     if (!l.cum || l.cum.length !== l.coords.length) measure(l);
     const names = l.stops.map((p) => p.name), key = names.join(">"), list = geoStore.get(lineOf(l)) || [];
@@ -273,6 +274,42 @@
     return false;
   }
 
+  // Rail traces of any line, by stop names: a train is drawn on tracks already traced for other trains between
+  // each pair of its stops (IC, IR, RE and LEX share the lake line), without waiting for a BRouter request.
+  const railStore = [];
+  function keepRail(l) {
+    if (l.geom !== "rail" || !l.coords || l.coords.length < 2 || l.gaps || l.source === "straight" || l.source === "water") return;
+    if (!l.cum || l.cum.length !== l.coords.length) measure(l);
+    const names = l.stops.map((p) => p.name), key = names.join(">"), i = railStore.findIndex((o) => o.key === key);
+    if (i >= 0) railStore.splice(i, 1);
+    const at = new Map();
+    names.forEach((n, k) => { if (!at.has(n)) at.set(n, k); });
+    railStore.unshift({ key, at, coords: l.coords, cum: l.cum, stopD: l.stopD, source: l.source, quick: !!l.quick });
+    if (railStore.length > 80) railStore.pop();
+  }
+  function track(l) {
+    if (l.geom !== "rail" || !railStore.length) return false;
+    const st = l.stops, out = [st[0].ll];
+    let src = "", quick = false;
+    for (let i = 0; i < st.length - 1; i++) {
+      let seg = null;
+      for (const g of railStore) {
+        const ia = g.at.get(st[i].name), ib = g.at.get(st[i + 1].name);
+        if (ia == null || ib == null || ia === ib) continue;
+        const d0 = g.stopD[Math.min(ia, ib)], d1 = g.stopD[Math.max(ia, ib)];
+        if (!(d1 > d0) || d1 - d0 > 2.5 * dm(st[i].ll, st[i + 1].ll) + 2000) continue;
+        const c = [];
+        for (let k = 0; k < g.coords.length; k++) if (g.cum[k] > d0 && g.cum[k] < d1) c.push(g.coords[k]);
+        seg = ib > ia ? c : c.reverse(); src = src || g.source; quick = quick || g.quick;
+        break;
+      }
+      if (!seg) return false;
+      out.push(...seg, st[i + 1].ll);
+    }
+    l.coords = out; l.source = src; l.gaps = 0; l.quick = quick; measure(l);
+    return true;
+  }
+
   // quick: road/rail routing only, without the line's OSM itinerary lookup (slower); marked l.quick until replaced.
   function shapeUrl(l, quick) {
     const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
@@ -288,6 +325,7 @@
   async function shape(l, quick) {
     if (!l.geom) { l.source = "water"; return; }
     if (reuse(l)) { l.quick = false; return; }
+    if (track(l) && (quick || !l.quick)) return;
     try {
       const { url, ref } = shapeUrl(l, quick);
       const res = await ttFetch(url);
@@ -558,5 +596,5 @@
   el.close.addEventListener("click", close);
   el.modal.addEventListener("click", (e) => { if (e.target === el.modal) close(); });
   document.addEventListener("keydown", (e) => { if (!el.modal.hidden && e.key === "Escape") { e.stopPropagation(); close(); } }, true);
-  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, peek, reuse, remember, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
+  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, peek, reuse, track, remember, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
 })();

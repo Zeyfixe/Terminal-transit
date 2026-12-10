@@ -136,7 +136,7 @@
     if (M.reuse(leg)) return true;
     // Shape stored by an earlier visit: drawn at once, without waiting for the zone's timetables and shaping pass.
     if (M.peek(leg)) { shapeMem.set(shapeKey(leg), { coords: leg.coords, source: leg.source, quick: !!leg.quick }); return true; }
-    return false;
+    return M.track(leg);
   }
   const bboxOf = (pl) => pl.reduce((b, p) => { const c = p.station.coordinate; return [Math.min(b[0], c.x), Math.min(b[1], c.y), Math.max(b[2], c.x), Math.max(b[3], c.y)]; }, [90, 180, -90, -180]);
 
@@ -240,6 +240,7 @@
       view.done++;
       if (loading()) status(`HORAIRES DE ${jobs.length} ${unit}… ${view.done}/${jobs.length}`, "loading");
       redrawSoon();
+      shapeSoon(gen);
     });
     if (gen !== loadGen) return;
     const ats = jobs.map(([st, m]) => (boards.get(`${st.id}|${m}`) || {}).at).filter(Boolean);
@@ -266,6 +267,10 @@
   const shapeTry = new Map();
   let shapeRetryT = 0;
   let drawQ = 0;
+  // Lines of a new view start following streets/tracks while its timetables are still loading (a view of 40
+  // stops can take 10-30 s), not only once all are in: a quick next pan used to cancel the view before any shaping.
+  let shapeQ = 0;
+  const shapeSoon = (gen) => { if (!shapeQ) shapeQ = setTimeout(() => { shapeQ = 0; if (gen !== loadGen) return; if (anim) return shapeSoon(gen); compute(); shapeAll(); }, 1500); };
   const redrawSoon = () => { if (!drawQ) drawQ = setTimeout(() => { drawQ = 0; if (anim) return redrawSoon(); compute(); draw(); update(); if (!sel) panel(); }, 700); };
   async function shapeAll() {
     const gen = ++shapeGen;
@@ -279,8 +284,9 @@
     reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } if ((!sh || sh.quick) && rep.leg.geom) { const f = shapeTry.get(shapeKey(rep.leg)); if (!f || (f.n < 3 && Date.now() >= f.at)) todo.push(rep); } });
     redrawSoon();
     // Street/rail routing first (about 1 s per line), so no line waits for its OSM itinerary (Overpass, often 10-40 s
-    // per line); the itinerary replaces it when it arrives.
-    await pool(todo.filter((rep) => !shapeMem.has(shapeKey(rep.leg))).slice(0, 120), 3, async (rep) => {
+    // per line); the itinerary replaces it when it arrives. Road and rail lines have separate queues: slow or refused
+    // rail requests (BRouter) never hold back the bus lines of a newly reached view.
+    const fast = async (rep) => {
       if (gen !== shapeGen || map.getZoom() < 11) return;
       await M.shape(rep.leg, true);
       M.measure(rep.leg);
@@ -288,9 +294,8 @@
       if (gen !== shapeGen) return;
       settle(rep);
       redrawSoon();
-    });
-    if (gen !== shapeGen) return;
-    await pool(todo.filter((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); return !sh || sh.quick; }).slice(0, 120), 3, async (rep) => {
+    };
+    const full = async (rep) => {
       if (gen !== shapeGen) return;
       const k = shapeKey(rep.leg);
       if (map.getZoom() < 11) return;
@@ -302,7 +307,13 @@
       if (gen !== shapeGen) return;
       settle(rep);
       redrawSoon();
-    });
+    };
+    const lane = async (list, n) => {
+      await pool(list.filter((rep) => !shapeMem.has(shapeKey(rep.leg))).slice(0, 120), n, fast);
+      if (gen !== shapeGen) return;
+      await pool(list.filter((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); return !sh || sh.quick; }).slice(0, 120), n, full);
+    };
+    await Promise.all([lane(todo.filter((rep) => rep.leg.geom !== "rail"), 3), lane(todo.filter((rep) => rep.leg.geom === "rail"), 2)]);
     if (gen !== shapeGen) return;
     const next = [...shapeTry.values()].filter((f) => f.n < 3).map((f) => f.at);
     clearTimeout(shapeRetryT);
@@ -407,7 +418,7 @@
   function notes(detail) {
     const srcs = [...new Set(runs.map((r) => M.SRC[r.leg.source] || r.leg.source))];
     // Name every line whose trace is not a line-specific route instead of hiding the gap.
-    const gapOf = (l, r) => r && r.later && l.source === "straight" && !(sel && sel.line === r.line) ? "SANS COURSE, TRACÉ EN CALCUL (ARRÊTS SEULS)" : l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
+    const gapOf = (l, r) => r && r.later && l.source === "straight" && !(sel && sel.line === r.line) ? "SANS COURSE, TRACÉ EN CALCUL (ARRÊTS SEULS)" : l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" || l.source === "orr-rail" ? "ESTIMÉ (ROUTAGE)" : "";
     const gaps = {};
     runs.forEach((r) => { const g = gapOf(r.leg, r); if (g) (gaps[g] = gaps[g] || new Set()).add(label(r.d)); });
     const gapTxt = Object.entries(gaps).map(([g, s]) => `${g} : ${[...s].slice(0, 10).join(", ")}${s.size > 10 ? ` +${s.size - 10}` : ""}`).join(" · ");

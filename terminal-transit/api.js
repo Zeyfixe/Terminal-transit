@@ -1,7 +1,7 @@
 /* Terminal Transit — client-side data layer.
    Implements the former /api/* endpoints in the browser against public CORS APIs:
    transport.opendata.ch (timetable), Overpass (OpenStreetMap bus/tram line itineraries),
-   router.project-osrm.org + routing.openstreetmap.de (road/foot geometry) and brouter.de (rail geometry). */
+   router.project-osrm.org + routing.openstreetmap.de (road/foot geometry) brouter.de and routing.openrailrouting.org (rail geometry). */
 (() => {
   "use strict";
   const API = "https://transport.opendata.ch/v1";
@@ -98,10 +98,28 @@
   const mem = new Map();
   const inflight = new Map();
   const LS = "tt.c:";
+  // Stored traces keep their coordinates as 1e-5° integer deltas ("4621020,614240;12,-5;…"), about 3x smaller than
+  // JSON arrays: the 5 MB of localStorage then holds the routes of several cities instead of evicting the first one.
+  const pack = (e) => {
+    const c = e.v && e.v.coords;
+    if (!Array.isArray(c) || !c.length) return JSON.stringify(e);
+    let pa = 0, po = 0;
+    const z = c.map(([a, o]) => { const A = Math.round(a * 1e5), O = Math.round(o * 1e5), d = `${A - pa},${O - po}`; pa = A; po = O; return d; }).join(";");
+    return JSON.stringify({ t: e.t, v: Object.assign({}, e.v, { coords: undefined, z }) });
+  };
+  const unpack = (s) => {
+    const e = JSON.parse(s);
+    if (e && e.v && typeof e.v.z === "string") {
+      let a = 0, o = 0;
+      e.v.coords = e.v.z.split(";").map((d) => { const [x, y] = d.split(","); a += +x; o += +y; return [a / 1e5, o / 1e5]; });
+      delete e.v.z;
+    }
+    return e;
+  };
   function cached(key, ttl, fn, persist = false) {
     let hit = mem.get(key);
     if (!hit && persist) {
-      try { const s = localStorage.getItem(LS + key); if (s) { hit = JSON.parse(s); mem.set(key, hit); } } catch {}
+      try { const s = localStorage.getItem(LS + key); if (s) { hit = unpack(s); mem.set(key, hit); } } catch {}
     }
     const now = nowS();
     if (hit && now - hit.t < ttl) return Promise.resolve([hit.v, false]);
@@ -111,7 +129,7 @@
         const v = await fn();
         const e = { t: nowS(), v };
         mem.set(key, e);
-        if (persist) store(LS + key, JSON.stringify(e));
+        if (persist) store(LS + key, pack(e));
         return [v, false];
       } catch (err) {
         if (hit && now - hit.t < STALE_MAX) return [hit.v, true];
@@ -543,7 +561,7 @@
   // ---------- route geometry ----------
   const OSRM = { road: "https://router.project-osrm.org/route/v1/driving/",
     foot: "https://routing.openstreetmap.de/routed-foot/route/v1/foot/" };
-  const BROUTER = "https://brouter.de/brouter";
+  const BROUTER = "https://brouter.de/brouter", ORR = "https://routing.openrailrouting.org/route";
   const thin = (pts, n = 40) => {
     if (pts.length <= n) return pts;
     const step = (pts.length - 1) / (n - 1);
@@ -693,20 +711,51 @@
     return best && { coords: best.coords, source: "osm-route", m: Math.round(best.m) };
   }
 
-  const brouter = async (wp) => (await getJSON(`${BROUTER}?lonlats=${wp.map(([la, lo]) => `${lo},${la}`).join("|")}&profile=rail&alternativeidx=0&format=geojson`, 25000))
-    .features[0].geometry.coordinates;
+  // brouter.de refuses about half of the requests when busy (HTTP 403 "retry later", whatever the pace): at most
+  // 2 at a time; once refused, it is skipped for 20 s and rail lines go to OpenRailRouting instead of fanning out
+  // into chunk requests. Answers are kept per request for this visit.
+  let brBusy = 0, brHold = 0;
+  const brWait = [], brMem = new Map();
+  const refused = (e) => e instanceof HttpError && (e.status === 403 || e.status === 429);
+  async function brouter(wp) {
+    const url = `${BROUTER}?lonlats=${wp.map(([la, lo]) => `${lo},${la}`).join("|")}&profile=rail&alternativeidx=0&format=geojson`;
+    if (brMem.has(url)) return brMem.get(url);
+    if (Date.now() < brHold) throw new HttpError(429, "brouter busy");
+    if (brBusy >= 2) await new Promise((r) => brWait.push(r));
+    brBusy++;
+    try {
+      const c = (await getJSON(url, 25000)).features[0].geometry.coordinates;
+      if (brMem.size > 300) brMem.delete(brMem.keys().next().value);
+      brMem.set(url, c);
+      return c;
+    } catch (e) {
+      if (refused(e)) brHold = Date.now() + 20000;
+      throw e;
+    } finally {
+      brBusy--;
+      const next = brWait.shift();
+      if (next) next();
+    }
+  }
+  // OpenRailRouting (GraphHopper on OSM rail tracks, all gauges): rail geometry when BRouter refuses or fails.
+  async function orrLine(wp) {
+    const d = await getJSON(`${ORR}?${wp.map(([la, lo]) => `point=${la},${lo}`).join("&")}&profile=all_tracks&points_encoded=false&instructions=false`, 20000);
+    const c = d.paths && d.paths[0] && d.paths[0].points && d.paths[0].points.coordinates;
+    if (!c || c.length < 2) throw new Error("openrailrouting");
+    return c;
+  }
   // One stop off the routable network (e.g. an underground platform snapped to another line) fails the
   // whole request: retry in chunks, then stop by stop, and bridge only the pairs that still fail.
   async function brouterLine(wp) {
-    try { return await brouter(wp); } catch { if (wp.length < 3) throw new Error("brouter"); }
+    try { return await brouter(wp); } catch (e) { if (refused(e) || wp.length < 3) throw e; }
     const out = [];
     let ok = 0, gaps = 0;
     const add = (c) => out.push(...(out.length ? c.slice(1) : c));
     for (let i = 0; i < wp.length - 1; i += 5) {
       const ch = wp.slice(i, i + 6);
-      try { add(await brouter(ch)); ok++; continue; } catch { /* stop by stop */ }
+      try { add(await brouter(ch)); ok++; continue; } catch (e) { if (refused(e)) throw e; }
       for (let j = 0; j < ch.length - 1; j++) {
-        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch { add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); gaps++; }
+        try { add(await brouter([ch[j], ch[j + 1]])); ok++; } catch (e) { if (refused(e)) throw e; add([[ch[j][1], ch[j][0]], [ch[j + 1][1], ch[j + 1][0]]]); gaps++; }
       }
     }
     if (!ok) throw new Error("brouter");
@@ -722,8 +771,7 @@
     const wp = thin(pts);
     let coords, source;
     if (mode === "rail") {
-      coords = await brouterLine(wp);
-      source = "brouter-rail";
+      try { coords = await brouterLine(wp); source = "brouter-rail"; } catch { coords = await orrLine(wp); source = "orr-rail"; }
     } else {
       const url = `${OSRM[mode]}${wp.map(([la, lo]) => `${lo},${la}`).join(";")}?overview=full&geometries=geojson`;
       const d = await getJSON(url, 20000);
@@ -772,7 +820,7 @@
     const r = shapeReq(new URL(path, location.href).searchParams);
     if (!r) return null;
     let hit = mem.get(r.key);
-    if (!hit) try { const s = localStorage.getItem(LS + r.key); if (s) { hit = JSON.parse(s); mem.set(r.key, hit); } } catch {}
+    if (!hit) try { const s = localStorage.getItem(LS + r.key); if (s) { hit = unpack(s); mem.set(r.key, hit); } } catch {}
     return hit && hit.v && !hit.v.retry && nowS() - hit.t < SHAPE_TTL ? hit.v : null;
   };
 
