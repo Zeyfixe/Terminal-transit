@@ -721,6 +721,7 @@ html:not([data-theme]) [data-op-unknown]{--op:#E8E4D8!important;--opt:#0A0A0A!im
   .livepanel.bsheet{border-top:1px solid var(--border-hi)}
 }
 @media (prefers-reduced-motion:reduce){.bsheet,.lmk{transition:none}}
+@media (pointer:coarse){.lmk::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}}
 .mapmsg{flex-direction:column;gap:10px;line-height:1.6}
 .mapretry{pointer-events:auto;width:auto;padding:10px 18px}
 .themesel{display:inline-flex;align-items:stretch;border:1px solid var(--border);font-size:10px;letter-spacing:.16em}

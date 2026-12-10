@@ -455,8 +455,8 @@
       if (!m || m.st !== v.state || m.stack !== sid) {
         if (m) m.remove();
         m = L.marker(p.ll, { icon: vehIcon(r, v.state, stack, extra, mini && !(sel && sel.line === r.line)), keyboard: true, title: `${label(r.d)} → ${r.d.to} · position estimée` })
-          .on("click", (e) => { L.DomEvent.stop(e); if (!tapStop(tapLL(e))) choose(r.line, r.key); }).addTo(gVeh);
-        m.st = v.state; m.stack = sid;
+          .on("click", (e) => { L.DomEvent.stop(e); if (m.st === "moving" || !tapStop(tapLL(e))) choose(r.line, r.key); }).addTo(gVeh);
+        m.st = v.state; m.stack = sid; m.line = r.line;
         markers.set(r.key, m);
       } else m.setLatLng(p.ll);
       seen.add(r.key);
@@ -526,7 +526,20 @@
   // ---------- Stop sheet: tap a stop for its next departures, delays and disruptions ----------
   let stopSel = null, stopT = 0, tapStops = [], selTaps = [];
   // Tap radius in screen pixels: a fingertip (~44 px) on touch screens, smaller with a mouse.
-  const HIT = matchMedia("(pointer: coarse)").matches ? 26 : 16;
+  const COARSE = matchMedia("(pointer: coarse)").matches, HIT = COARSE ? 26 : 16;
+  // Touch: a moving vehicle within a fingertip of the tap wins over any stop underneath it.
+  function tapVeh(ll) {
+    if (!COARSE || !map || !ll) return false;
+    const p = map.latLngToContainerPoint(ll);
+    let best = null, bd = 22;
+    markers.forEach((m, k) => {
+      if (m.st !== "moving") return;
+      const d = p.distanceTo(map.latLngToContainerPoint(m.getLatLng()));
+      if (d <= bd) { bd = d; best = k; }
+    });
+    if (best) choose(markers.get(best).line, best);
+    return !!best;
+  }
   // Opens the stop closest to a tap, so neighbouring targets that overlap resolve to the nearer stop.
   // Where the finger or pointer actually landed (marker events report the marker's own position).
   function tapLL(e) {
@@ -535,6 +548,7 @@
   }
   function tapStop(ll, px = HIT) {
     if (!map || !ll) return false;
+    if (tapVeh(ll)) return true;
     const p = map.latLngToContainerPoint(ll);
     let best = null, bd = px;
     tapStops.forEach((st) => {
