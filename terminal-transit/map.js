@@ -57,28 +57,11 @@
 
   const xy = (st) => st && st.coordinate && st.coordinate.x != null && st.coordinate.y != null ? [st.coordinate.x, st.coordinate.y] : null;
   const t = (ts, delay) => ts ? ts * 1000 + (typeof delay === "number" ? delay * 60000 : 0) : null;
-  const GEOM = { bus: "road", tram: "road", train: "rail", metro: "rail", cable: "rail", boat: "water" };
+  const GEOM = { bus: "road", tram: "road", train: "rail", metro: "rail", cable: "rail", boat: null };
   const SRC = {
     "osm-route": "ITINÉRAIRE DE LIGNE OSM (NON OFFICIEL)", "osrm-driving": "ROUTAGE ROUTIER ESTIMÉ (OSRM)", "osrm-foot": "CHEMINS PIÉTONS OSM (OSRM)",
-    "brouter-rail": "ROUTAGE FERROVIAIRE ESTIMÉ (BROUTER)", straight: "TRACÉ INDISPONIBLE (NON DESSINÉ)",
+    "brouter-rail": "ROUTAGE FERROVIAIRE ESTIMÉ (BROUTER)", straight: "SANS GÉOMÉTRIE (LIGNE DIRECTE)", water: "SANS GÉOMÉTRIE (LIGNE DIRECTE SUR LE LAC)",
   };
-  // Drawable pieces of a leg: nothing until a real shape is known (stops are never joined by straight lines),
-  // and a shape is cut where the router found no track between two stops.
-  function segsOf(coords, breaks) {
-    if (!breaks || !breaks.length) return coords.length > 1 ? [coords] : [];
-    const out = [];
-    let a = 0;
-    breaks.forEach((b) => { out.push(coords.slice(a, Math.min(b + 1, coords.length))); a = b + 1; });
-    out.push(coords.slice(a));
-    return out.filter((s) => s.length > 1);
-  }
-  const segs = (l) => (l.source === "straight" ? [] : segsOf(l.coords, l.breaks));
-  // Stop positions snapped onto the leg's shaped track (stations sit up to a few hundred metres off it).
-  const SNAP_M = 250;
-  function snapStops(l) {
-    if (l.source === "straight" || !l.stopD || !l.cum || l.cum.length !== l.coords.length) return l.stops.map((p) => p.ll);
-    return l.stops.map((p, i) => { const q = pointAt(l, l.stopD[i]); return dm(p.ll, q) <= SNAP_M ? q : p.ll; });
-  }
 
   // Legs with their stops [{ll, t, name, kind}] in travel order.
   function build(c) {
@@ -110,7 +93,7 @@
       const prev = all.slice(0, i).reverse().find((p) => p.t != null), next = all.slice(i + 1).find((p) => p.t != null);
       all[i].t = prev && next ? (prev.t + next.t) / 2 : (prev || next || { t: 0 }).t;
     }
-    legs.forEach((l) => { l.coords = l.stops.map((p) => p.ll); l.source = "straight"; });
+    legs.forEach((l) => { l.coords = l.stops.map((p) => p.ll); l.source = l.walk || l.geom ? "straight" : "water"; });
     return legs;
   }
 
@@ -170,7 +153,7 @@
           if (now <= st[i].t) {
             const f = st[i].t > st[i - 1].t ? (now - st[i - 1].t) / (st[i].t - st[i - 1].t) : 1;
             const d = l.stopD[i - 1] + (l.stopD[i] - l.stopD[i - 1]) * f;
-            return { ll: l.source === "straight" ? st[f < 0.5 ? i - 1 : i].ll : pointAt(l, d), leg: l, d };
+            return { ll: pointAt(l, d), leg: l, d };
           }
         }
       }
@@ -255,7 +238,7 @@
   // exact same track instead of re-shaping its own stop list (straight until the router answers, then a jump).
   const geoStore = new Map();
   const lineOf = (l) => (l.b ? `${l.b.type}|${l.b.c}|${l.b.n}` : "");
-  const usable = (l) => l.b && l.coords && l.coords.length > 1 && l.source !== "straight" && !l.gaps;
+  const usable = (l) => l.b && l.coords && l.coords.length > 1 && l.source !== "straight" && l.source !== "water" && !l.gaps;
   function remember(l) {
     if (!usable(l)) return;
     if (!l.cum || l.cum.length !== l.coords.length) measure(l);
@@ -271,10 +254,7 @@
     const list = !l.walk && l.geom && geoStore.get(lineOf(l));
     if (!list) return false;
     const want = l.stops.map((p) => p.name);
-    // The opposite direction of the same line runs on the same track: it is reused reversed.
-    const rev = (g) => { const L = g.cum[g.cum.length - 1]; return { names: g.names.slice().reverse(), coords: g.coords.slice().reverse(),
-      cum: g.cum.map((c) => L - c).reverse(), stopD: g.stopD.map((c) => L - c).reverse(), source: g.source }; };
-    for (const g of list.concat(list.map(rev))) {
+    for (const g of list) {
       const idx = [];
       for (let i = 0, from = 0; i < want.length; i++) { const k = g.names.indexOf(want[i], from); if (k < 0) break; idx.push(k); from = k + 1; }
       if (idx.length !== want.length) continue;
@@ -283,7 +263,7 @@
       const coords = [pointAt(g, d0)];
       for (let k = 0; k < g.coords.length; k++) if (g.cum[k] > d0 && g.cum[k] < d1) coords.push(g.coords[k]);
       coords.push(pointAt(g, d1));
-      l.coords = coords; l.source = g.source; l.gaps = 0; l.breaks = null;
+      l.coords = coords; l.source = g.source; l.gaps = 0;
       measure(l);
       return true;
     }
@@ -291,17 +271,15 @@
   }
 
   async function shape(l) {
-    if (!l.geom) return;
+    if (!l.geom) { l.source = "water"; return; }
     if (reuse(l)) return;
-    l.tried = true;
     try {
       const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
       const b = l.b, line = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
-        : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}`
-        : l.geom === "water" ? `&kind=boat&ref=${encodeURIComponent(b.n)}` : "";
+        : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
       const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
       const d = await res.json();
-      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; l.breaks = d.breaks || null; measure(l); remember(l); }
+      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; measure(l); remember(l); }
     } catch { /* keep straight fallback */ }
   }
 
@@ -400,22 +378,19 @@
     const draw = () => {
       routeLayer.clearLayers();
       legs.forEach((l) => {
-        const s = segs(l);
-        if (s.length) L.polyline(s, l.walk
+        L.polyline(l.coords, l.walk
           ? { color: C.muted, weight: 2, dashArray: "4 6", opacity: 0.9, interactive: false }
-          : { color: C.route, weight: 3, opacity: 0.95, interactive: false }).addTo(routeLayer);
+          : { color: C.route, weight: 3, opacity: 0.95, interactive: false, dashArray: l.source === "straight" || l.source === "water" ? "10 6" : null }).addTo(routeLayer);
       });
       legs.forEach(measure);
       const used = [];
       legs.forEach((l) => {
         const who = l.walk ? "MARCHE" : `${l.b.c}${l.b.n ? " " + l.b.n : ""}`;
-        const src = l.source === "straight" ? (l.tried && !l.again ? SRC.straight : "TRACÉ EN CALCUL…") : SRC[l.source] || l.source;
-        used.push(`${who}: ${src}${l.gaps ? ` · INCOMPLET (${l.gaps} TRONÇON${l.gaps > 1 ? "S" : ""} SANS VOIE, NON DESSINÉ${l.gaps > 1 ? "S" : ""})` : ""}`);
+        used.push(`${who}: ${SRC[l.source] || l.source}${l.gaps ? ` · INCOMPLET (${l.gaps} TRONÇON${l.gaps > 1 ? "S" : ""} SANS VOIE)` : ""}`);
       });
       el.note.textContent = [...new Set(used)].join(" · ") + " · AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)";
-      const approx = legs.some((l) => l.source === "straight" || l.gaps);
+      const approx = legs.some((l) => !l.walk && (l.source === "straight" || l.source === "water" || l.gaps));
       el.note.classList.toggle("warn", approx);
-      if (draw.snap) draw.snap();
     };
     draw();
     const trail = L.polyline([], { color: C.past, weight: 4, opacity: 1, interactive: false }).addTo(layer);
@@ -424,8 +399,6 @@
       : { radius: 3, color: C.route, weight: 1, fillColor: C.bg, fillOpacity: 1 })
       .bindTooltip(`${esc(p.name)} · ${fmt.format(p.t)}`, { direction: "top", className: "maptip" })
       .addTo(layer) }));
-    draw.snap = () => { const at = legs.flatMap(snapStops); stopMk.forEach((s, i) => s.m.setLatLng(at[i])); };
-    draw.snap();
     const rows = [], liOf = [];
     pts.forEach((p, i) => {
       const prev = rows[rows.length - 1];
@@ -463,16 +436,7 @@
       }).catch(() => { if (open.token === token) el.stopsNote.textContent = "ARRÊTS PRÉCÉDENTS INDISPONIBLES (SOURCE INJOIGNABLE)"; });
     }
     el.note.textContent = "CHARGEMENT DU TRACÉ…";
-    // Shape every leg; a leg still without geometry is retried (30 s, then 60 s) while this map stays open.
-    const shapeLegs = async (todo, n) => {
-      await Promise.all(todo.map(shape));
-      if (open.token !== token || el.modal.hidden) return;
-      const left = legs.filter((l) => l.source === "straight" && l.geom);
-      left.forEach((l) => { l.again = n < 2; });
-      draw(); if (redrawHook) redrawHook();
-      if (left.length && n < 2) setTimeout(() => shapeLegs(left, n + 1), 30000 * (n + 1));
-    };
-    shapeLegs(legs, 0);
+    Promise.all(legs.map(shape)).then(() => { if (open.token === token && !el.modal.hidden) { draw(); if (redrawHook) redrawHook(); } });
 
     stop();
     const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
@@ -483,13 +447,8 @@
       if (nowp - trailAt < 400) return;
       trailAt = nowp;
       const ll = [];
-      if (pos && t > t0) for (const l of legs) {
-        if (!l.cum) break;
-        const done = l === pos.leg ? trailTo(l, pos.d) : l.coords;
-        if (l.source !== "straight") ll.push(...segsOf(done, l.breaks));
-        if (l === pos.leg) break;
-      }
-      trail.setLatLngs(ll);
+      if (pos && t > t0) for (const l of legs) { if (!l.cum) break; if (l === pos.leg) { ll.push(...trailTo(l, pos.d)); break; } ll.push(...l.coords); }
+      trail.setLatLngs(ll.length > 1 ? ll : []);
       trail.bringToFront();
       stopMk.forEach((s) => {
         const gone = t > t0 && s.p.t < t - 1000;
@@ -576,5 +535,5 @@
   el.close.addEventListener("click", close);
   el.modal.addEventListener("click", (e) => { if (e.target === el.modal) close(); });
   document.addEventListener("keydown", (e) => { if (!el.modal.hidden && e.key === "Escape") { e.stopPropagation(); close(); } }, true);
-  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, snapStops, shape, reuse, remember, trailTo, segs, segsOf, SRC, PAST, sheet, sheetPad, mkLabel } };
+  window.TTMap = { open, close, lib: { pal, loadLeaflet, build, measure, posAt, shape, reuse, remember, trailTo, SRC, PAST, sheet, sheetPad, mkLabel } };
 })();

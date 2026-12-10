@@ -132,7 +132,7 @@
   // A new or refreshed run starts on the track already shaped for its stops or its line, not on straight lines.
   function geoFill(leg) {
     const sh = shapeMem.get(shapeKey(leg));
-    if (sh) { leg.coords = sh.coords; leg.source = sh.source; leg.breaks = sh.breaks || null; M.measure(leg); return true; }
+    if (sh) { leg.coords = sh.coords; leg.source = sh.source; M.measure(leg); return true; }
     return M.reuse(leg);
   }
   const bboxOf = (pl) => pl.reduce((b, p) => { const c = p.station.coordinate; return [Math.min(b[0], c.x), Math.min(b[1], c.y), Math.max(b[2], c.x), Math.max(b[3], c.y)]; }, [90, 180, -90, -180]);
@@ -246,56 +246,40 @@
   }
 
   // Follow roads/tracks: shape one route per line + direction, then fit the other runs onto it.
-  function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; r.leg.breaks = sh.breaks || null; M.measure(r.leg); M.remember(r.leg); }
+  function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; M.measure(r.leg); M.remember(r.leg); }
   const shapeKey = (leg) => `${leg.geom}|${leg.b ? leg.b.n : ""}|${leg.stops.map((p) => p.ll.join(",")).join(";")}`;
   function fitOnto(r, rep) {
     const names = rep.leg.stops.map((p) => p.name), st = r.leg.stops;
     const i0 = names.indexOf(st[0].name), i1 = names.lastIndexOf(st[st.length - 1].name);
     if (i0 < 0 || i1 <= i0 || i1 - i0 !== st.length - 1 || !rep.leg.cum) return false;
     const d0 = rep.leg.stopD[i0], d1 = rep.leg.stopD[i1], c = rep.leg.coords, cum = rep.leg.cum;
-    const coords = [st[0].ll], at = new Map();
-    for (let k = 0; k < c.length; k++) if (cum[k] > d0 && cum[k] < d1) { at.set(k, coords.length); coords.push(c[k]); }
+    const coords = [st[0].ll];
+    for (let k = 0; k < c.length; k++) if (cum[k] > d0 && cum[k] < d1) coords.push(c[k]);
     coords.push(st[st.length - 1].ll);
-    // Keep the rep's untraceable segments undrawn on the fitted part too.
-    const breaks = (rep.leg.breaks || []).filter((k) => at.has(k) && at.has(k + 1)).map((k) => at.get(k));
-    applyShape(r, { coords, source: rep.leg.source, breaks: breaks.length ? breaks : null });
+    applyShape(r, { coords, source: rep.leg.source });
     return true;
   }
   let drawQ = 0;
   const redrawSoon = () => { if (!drawQ) drawQ = setTimeout(() => { drawQ = 0; if (anim) return redrawSoon(); compute(); draw(); update(); if (!sel) panel(); }, 700); };
-  // Every drawn route (active or not, any zoom) is shaped: selected line first, then routes in view, trains first.
-  // Unshaped routes are not drawn; a failed shape is retried after 30 s, 60 s, 120 s, never cached.
-  const shapeFail = new Map();
-  let shapeRetryT = 0;
   async function shapeAll() {
     const gen = ++shapeGen;
-    if (!map) return;
-    const vb = map.getBounds(), selL = sel && sel.line;
-    const inView = (r) => vb.intersects(L.latLngBounds([r.bb[0], r.bb[1]], [r.bb[2], r.bb[3]]));
-    const reps = routesByDir().sort((p, q) => (q.line === selL) - (p.line === selL) || inView(q) - inView(p) || (q.d.type === "train") - (p.d.type === "train"));
+    if (!map || map.getZoom() < 11) return;
+    const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || (q.d.type === "train") - (p.d.type === "train"));
     const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && r.leg.source !== rep.leg.source) fitOnto(r, rep); });
-    const todo = [], now = Date.now();
-    reps.forEach((rep) => {
-      const sh = shapeMem.get(shapeKey(rep.leg)), f = shapeFail.get(shapeKey(rep.leg));
-      if (sh) { applyShape(rep, sh); settle(rep); } else if (rep.leg.source !== "straight") settle(rep);
-      else if (rep.leg.geom && (!f || (f.n < 4 && f.at <= now))) todo.push(rep);
-    });
+    const todo = [];
+    reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } else if (rep.leg.geom) todo.push(rep); });
     redrawSoon();
-    await pool(todo, 3, async (rep) => {
+    await pool(todo.slice(0, 40), 3, async (rep) => {
       if (gen !== shapeGen) return;
       const k = shapeKey(rep.leg);
+      if (map.getZoom() < 11) return;
       await M.shape(rep.leg);
       M.measure(rep.leg);
-      if (rep.leg.source !== "straight") { shapeMem.set(k, { coords: rep.leg.coords, source: rep.leg.source, breaks: rep.leg.breaks }); shapeFail.delete(k); }
-      else { const n = (shapeFail.get(k) || { n: 0 }).n + 1; shapeFail.set(k, { n, at: Date.now() + 15000 * 2 ** n }); }
+      shapeMem.set(k, { coords: rep.leg.coords, source: rep.leg.source });
       if (gen !== shapeGen) return;
       settle(rep);
       redrawSoon();
     });
-    if (gen !== shapeGen) return;
-    const next = [...shapeFail.values()].filter((f) => f.n < 4).map((f) => f.at);
-    clearTimeout(shapeRetryT);
-    if (next.length) shapeRetryT = setTimeout(() => { if (gen === shapeGen) shapeAll(); }, Math.max(5000, Math.min(...next) - Date.now()));
   }
 
   function status(text, cls) {
@@ -327,13 +311,13 @@
     const ordered = routesByDir().sort((a, b) => (a.line === (sel && sel.line)) - (b.line === (sel && sel.line)));
     ordered.forEach((r) => {
       const on = has && r.line === sel.line, train = r.d.type === "train";
-      const dash = null, segs = M.segs(r.leg);
+      const dash = detail && (r.leg.source === "straight" || r.leg.source === "water") ? "8 6" : null;
       const style = !has ? { color: C.route, weight: detail ? (train ? 3 : 2.25) : 1.75, opacity: train ? (detail ? 0.9 : 0.6) : 0.65, dashArray: dash }
         : on ? { color: C.sel, weight: 6, opacity: 1, dashArray: dash } : { color: C.route, weight: 1.5, opacity: 0.14, dashArray: dash };
       if (r.later && !on) Object.assign(style, { weight: 1.5, opacity: has ? 0.12 : 0.5, dashArray: "2 5" });
-      if (on && segs.length) L.polyline(segs, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
+      if (on) L.polyline(r.leg.coords, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
       // Route lines are inert: taps fall through to the map (stop hit test / close details).
-      const pl = segs.length ? L.polyline(segs, Object.assign({ lineCap: "butt", interactive: false }, style)).addTo(gRoutes) : null;
+      const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt", interactive: false }, style)).addTo(gRoutes);
       if (on) {
         const run = runs.find((x) => x.key === sel.run && x.line === r.line && x.d.to === r.d.to && within(x.leg, r.leg)) || r;
         // Part already travelled by the selected run: grey trail (updated in update()) and grey stops.
@@ -341,21 +325,17 @@
         const v = vehState(run, Date.now()), gone = (i) => v.state === "done" || (v.state === "moving" && i <= v.i);
         const sIdx = run.leg.stops.map((p) => run.pl.findIndex((q) => q.station && q.station.name === p.name));
         // Every stop of every drawn pattern of the line is tappable; a stop without an id is resolved on open.
-        const sn = M.snapStops(run.leg);
-        const taps = run.leg.stops.map((p, i) => ({ id: ((run.pl[sIdx[i]] || {}).station || {}).id || "", name: p.name, coordinate: { x: sn[i][0], y: sn[i][1] } }));
+        const taps = run.leg.stops.map((p, i) => ({ id: ((run.pl[sIdx[i]] || {}).station || {}).id || "", name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] } }));
         selTaps = selTaps.concat(taps);
-        run.leg.stops.forEach((p, i) => L.circleMarker(sn[i], Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
+        run.leg.stops.forEach((p, i) => L.circleMarker(p.ll, Object.assign({ radius: i === 0 || i === run.leg.stops.length - 1 ? 5 : 3.5, color: C.sel, weight: 2, fillColor: C.bg, fillOpacity: 1 },
           gone(sIdx[i]) ? { color: C.past, fillColor: C.pastFill } : {}))
           .bindTooltip(`${esc(p.name)} · ${fmtTime.format(p.t)}`, { direction: "top", className: "maptip" }).addTo(gStops)
           .on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(taps[i]); }));
         taps.forEach((t) => L.circleMarker([t.coordinate.x, t.coordinate.y], { radius: HIT, stroke: false, fillOpacity: 0 }).on("click", (e) => { L.DomEvent.stop(e); tapStop(e.latlng) || openStop(t); }).addTo(gStops));
-      } else if (!has && pl) pl.bringToBack();
+      } else if (!has) pl.bringToBack();
     });
     // Every stop served by a drawn line, not only the sampled zone stops, is shown and tappable.
     const known = new Set(view.stops.concat(selTaps).map((s) => s.name)), vb = map.getBounds().pad(0.25), lineStops = [];
-    // Stop dots sit on the drawn track of a line serving them (snapped by name), not off to the side of it.
-    const snapAt = new Map();
-    ordered.forEach((r) => { const sn = M.snapStops(r.leg); r.leg.stops.forEach((p, i) => { if (p.name && sn[i] !== p.ll && !snapAt.has(p.name)) snapAt.set(p.name, sn[i]); }); });
     ordered.forEach((r) => {
       const ids = new Map(r.pl.map((p) => [p.station.name, p.station.id]));
       r.leg.stops.forEach((p) => {
@@ -364,10 +344,9 @@
         lineStops.push({ id: ids.get(p.name) || "", name: p.name, coordinate: { x: p.ll[0], y: p.ll[1] }, icon: r.d.type === "train" ? "train" : "" });
       });
     });
-    view.stops.concat(lineStops).forEach((st) => { st.dot = snapAt.get(st.name) || null; });
     tapStops = view.stops.concat(selTaps, lineStops);
     view.stops.concat(lineStops).forEach((st) => {
-      const ll = st.dot || [st.coordinate.x, st.coordinate.y];
+      const ll = [st.coordinate.x, st.coordinate.y];
       L.circleMarker(ll, { radius: !detail ? 3 : st.icon === "train" || isHub(st) ? 4 : 2.5, color: C.route, weight: 1.5, fillColor: C.bg, fillOpacity: 1, opacity: has ? 0.35 : 0.8, interactive: false }).addTo(gHome);
       // Invisible finger-sized target (the drawn dot stays small): tap near a stop for its departures.
       L.circleMarker(ll, { radius: HIT, stroke: false, fillOpacity: 0 })
@@ -376,14 +355,14 @@
     });
     const ss = stopSel && stopSel.st.coordinate;
     if (ss && ss.x != null) L.circleMarker([ss.x, ss.y], { radius: 7, color: C.sel, weight: 3, fillColor: C.bg, fillOpacity: 1, interactive: false }).addTo(gHome);
-    const srcs = [...new Set(runs.filter((r) => r.leg.source !== "straight").map((r) => M.SRC[r.leg.source] || r.leg.source))];
+    const srcs = [...new Set(runs.map((r) => M.SRC[r.leg.source] || r.leg.source))];
     // Name every line whose trace is not a line-specific route instead of hiding the gap.
-    const failed = (l) => { const f = shapeFail.get(shapeKey(l)); return f && f.n >= 4; };
-    const gapOf = (l) => l.source === "straight" ? (failed(l) ? "TRACÉ INDISPONIBLE (NON DESSINÉ)" : "TRACÉ EN CALCUL") : l.gaps ? "INCOMPLET (TRONÇONS NON DESSINÉS)" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
+    const gapOf = (l) => l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
     const gaps = {};
     runs.forEach((r) => { const g = gapOf(r.leg); if (g) (gaps[g] = gaps[g] || new Set()).add(label(r.d)); });
     const gapTxt = Object.entries(gaps).map(([g, s]) => `${g} : ${[...s].slice(0, 10).join(", ")}${s.size > 10 ? ` +${s.size - 10}` : ""}`).join(" · ");
-    el.note.textContent = [srcs.length ? `TRACÉS : ${srcs.join(" · ")}` : "", gapTxt ? `LACUNES — ${gapTxt}` : "", "AUCUNE LIGNE DROITE ENTRE ARRÊTS", "AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)"].filter(Boolean).join(" · ");
+    el.note.textContent = detail ? [srcs.length ? `TRACÉS : ${srcs.join(" · ")}` : "", gapTxt ? `LACUNES — ${gapTxt}` : "", "AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)"].filter(Boolean).join(" · ")
+      : "TRACÉS SIMPLIFIÉS (LIGNES DROITES ENTRE ARRÊTS) EN VUE NATIONALE";
     const fresh = view.from ? ` · HORAIRES LUS ${fmtTime.format(view.from)}${view.to - view.from > 60000 ? `–${fmtTime.format(view.to)}` : ""}` : "";
     const cov = detail
       ? `COUVERTURE : TOUS MODES, LIGNES AU DÉPART DE ${view.ok} ARRÊTS DE LA ZONE (≤ ${TILE_STOPS} PAR CARREAU DE ~5 KM, ≤ ${MAX_DETAIL} AU TOTAL)`
@@ -500,7 +479,7 @@
     // Shape the full run before switching to it: the vehicle keeps moving on the current track meanwhile.
     if (leg.source === "straight" && leg.geom) {
       await M.shape(leg); M.measure(leg);
-      if (leg.source !== "straight") shapeMem.set(shapeKey(leg), { coords: leg.coords, source: leg.source, breaks: leg.breaks });
+      if (leg.source !== "straight") shapeMem.set(shapeKey(leg), { coords: leg.coords, source: leg.source });
     }
     const keep = leg.source === "straight" && r.leg.source !== "straight";
     Object.assign(r, { pl: v.pl, at: v.at, full: true, bb: bboxOf(v.pl) }, keep ? {} : { leg });
@@ -534,7 +513,7 @@
     const p = map.latLngToContainerPoint(ll);
     let best = null, bd = px;
     tapStops.forEach((st) => {
-      const c = st.dot ? { x: st.dot[0], y: st.dot[1] } : st.coordinate;
+      const c = st.coordinate;
       if (!c || c.x == null) return;
       const d = p.distanceTo(map.latLngToContainerPoint([c.x, c.y]));
       if (d <= bd) { bd = d; best = st; }
