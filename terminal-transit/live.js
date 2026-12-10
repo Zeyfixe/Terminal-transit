@@ -325,6 +325,8 @@
       const style = !has ? { color: C.route, weight: detail ? (train ? 3 : 2.25) : 1.75, opacity: train ? (detail ? 0.9 : 0.6) : 0.65, dashArray: dash }
         : on ? { color: C.sel, weight: 6, opacity: 1, dashArray: dash } : { color: C.route, weight: 1.5, opacity: 0.14, dashArray: dash };
       if (r.later && !on) Object.assign(style, { weight: 1.5, opacity: has ? 0.12 : 0.5, dashArray: "2 5" });
+      // A line with no run within the hour is drawn only once it follows the streets/tracks; meanwhile only its stops show.
+      if (r.later && !on && r.leg.source === "straight") return;
       if (on) L.polyline(r.leg.coords, { color: C.bg, weight: 11, opacity: 1, interactive: false }).addTo(gRoutes);
       // Route lines are inert: taps fall through to the map (stop hit test / close details).
       const pl = L.polyline(r.leg.coords, Object.assign({ lineCap: "butt", interactive: false }, style)).addTo(gRoutes);
@@ -367,9 +369,9 @@
     if (ss && ss.x != null) L.circleMarker([ss.x, ss.y], { radius: 7, color: C.sel, weight: 3, fillColor: C.bg, fillOpacity: 1, interactive: false }).addTo(gHome);
     const srcs = [...new Set(runs.map((r) => M.SRC[r.leg.source] || r.leg.source))];
     // Name every line whose trace is not a line-specific route instead of hiding the gap.
-    const gapOf = (l) => l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
+    const gapOf = (l, r) => r && r.later && l.source === "straight" && !(sel && sel.line === r.line) ? "SANS COURSE, TRACÉ EN CALCUL (ARRÊTS SEULS)" : l.source === "straight" || l.source === "water" ? "SANS GÉOMÉTRIE" : l.gaps ? "INCOMPLET" : l.source === "osrm-driving" || l.source === "brouter-rail" ? "ESTIMÉ (ROUTAGE)" : "";
     const gaps = {};
-    runs.forEach((r) => { const g = gapOf(r.leg); if (g) (gaps[g] = gaps[g] || new Set()).add(label(r.d)); });
+    runs.forEach((r) => { const g = gapOf(r.leg, r); if (g) (gaps[g] = gaps[g] || new Set()).add(label(r.d)); });
     const gapTxt = Object.entries(gaps).map(([g, s]) => `${g} : ${[...s].slice(0, 10).join(", ")}${s.size > 10 ? ` +${s.size - 10}` : ""}`).join(" · ");
     el.note.textContent = detail ? [srcs.length ? `TRACÉS : ${srcs.join(" · ")}` : "", gapTxt ? `LACUNES — ${gapTxt}` : "", "AUCUN TRACÉ OFFICIEL PUBLIÉ (GTFS CH SANS SHAPES)"].filter(Boolean).join(" · ")
       : "TRACÉS SIMPLIFIÉS (LIGNES DROITES ENTRE ARRÊTS) EN VUE NATIONALE";
