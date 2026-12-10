@@ -238,7 +238,7 @@
   // exact same track instead of re-shaping its own stop list (straight until the router answers, then a jump).
   const geoStore = new Map();
   const lineOf = (l) => (l.b ? `${l.b.type}|${l.b.c}|${l.b.n}` : "");
-  const usable = (l) => l.b && l.coords && l.coords.length > 1 && l.source !== "straight" && l.source !== "water" && !l.gaps;
+  const usable = (l) => l.b && l.coords && l.coords.length > 1 && l.source !== "straight" && l.source !== "water" && !l.gaps && !l.quick;
   function remember(l) {
     if (!usable(l)) return;
     if (!l.cum || l.cum.length !== l.coords.length) measure(l);
@@ -273,16 +273,18 @@
     return false;
   }
 
-  async function shape(l) {
+  // quick: road/rail routing only, without the line's OSM itinerary lookup (slower); marked l.quick until replaced.
+  async function shape(l, quick) {
     if (!l.geom) { l.source = "water"; return; }
-    if (reuse(l)) return;
+    if (reuse(l)) { l.quick = false; return; }
     try {
       const pts = l.stops.map((p) => `${p.ll[0].toFixed(5)},${p.ll[1].toFixed(5)}`).join(";");
-      const b = l.b, line = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
+      const b = l.b, ref = !b || !b.n ? "" : l.geom === "road" ? `&kind=${b.type === "tram" ? "tram" : "bus"}&ref=${encodeURIComponent(b.n)}`
         : l.geom === "rail" ? `&kind=train&ref=${encodeURIComponent(/^\d/.test(b.n) ? `${b.c}${b.n}` : b.n)}` : "";
+      const line = quick ? "" : ref;
       const res = await ttFetch(`api/shape?mode=${l.geom}${line}&pts=${encodeURIComponent(pts)}`);
       const d = await res.json();
-      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; measure(l); remember(l); }
+      if (d.coords && d.coords.length > 1 && d.source !== "straight") { l.coords = d.coords; l.source = d.source; l.gaps = d.gaps || 0; l.quick = !!(quick && ref); measure(l); remember(l); }
     } catch { /* keep straight fallback */ }
   }
 

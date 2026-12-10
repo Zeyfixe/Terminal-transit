@@ -246,7 +246,7 @@
   }
 
   // Follow roads/tracks: shape one route per line + direction, then fit the other runs onto it.
-  function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; M.measure(r.leg); M.remember(r.leg); }
+  function applyShape(r, sh) { r.leg.coords = sh.coords; r.leg.source = sh.source; r.leg.quick = !!sh.quick; M.measure(r.leg); M.remember(r.leg); }
   const shapeKey = (leg) => `${leg.geom}|${leg.b ? leg.b.n : ""}|${leg.stops.map((p) => p.ll.join(",")).join(";")}`;
   function fitOnto(r, rep) {
     const names = rep.leg.stops.map((p) => p.name), st = r.leg.stops;
@@ -256,7 +256,7 @@
     const coords = [st[0].ll];
     for (let k = 0; k < c.length; k++) if (cum[k] > d0 && cum[k] < d1) coords.push(c[k]);
     coords.push(st[st.length - 1].ll);
-    applyShape(r, { coords, source: rep.leg.source });
+    applyShape(r, { coords, source: rep.leg.source, quick: rep.leg.quick });
     return true;
   }
   // Lines whose shape request failed: retried after 30 s, 60 s, then left as they are (max 3 tries per session).
@@ -269,18 +269,30 @@
     if (!map || map.getZoom() < 11) return;
     // Selected line first, then lines running within the hour, then idle lines (dotted, e.g. at night): all get shaped.
     const reps = routesByDir().sort((p, q) => (q.line === (sel && sel.line)) - (p.line === (sel && sel.line)) || !!p.later - !!q.later || (q.d.type === "train") - (p.d.type === "train"));
-    const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && r.leg.source !== rep.leg.source) fitOnto(r, rep); });
+    const settle = (rep) => runs.forEach((r) => { if (r !== rep && r.line === rep.line && r.d.to === rep.d.to && (r.leg.source !== rep.leg.source || !!r.leg.quick !== !!rep.leg.quick)) fitOnto(r, rep); });
     const todo = [];
-    reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } else if (rep.leg.geom) { const f = shapeTry.get(shapeKey(rep.leg)); if (!f || (f.n < 3 && Date.now() >= f.at)) todo.push(rep); } });
+    reps.forEach((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); if (sh) { applyShape(rep, sh); settle(rep); } if ((!sh || sh.quick) && rep.leg.geom) { const f = shapeTry.get(shapeKey(rep.leg)); if (!f || (f.n < 3 && Date.now() >= f.at)) todo.push(rep); } });
     redrawSoon();
-    await pool(todo.slice(0, 120), 3, async (rep) => {
+    // Street/rail routing first (about 1 s per line), so no line waits for its OSM itinerary (Overpass, often 10-40 s
+    // per line); the itinerary replaces it when it arrives.
+    await pool(todo.filter((rep) => !shapeMem.has(shapeKey(rep.leg))).slice(0, 120), 3, async (rep) => {
+      if (gen !== shapeGen || map.getZoom() < 11) return;
+      await M.shape(rep.leg, true);
+      M.measure(rep.leg);
+      if (rep.leg.source !== "straight") shapeMem.set(shapeKey(rep.leg), { coords: rep.leg.coords, source: rep.leg.source, quick: !!rep.leg.quick });
+      if (gen !== shapeGen) return;
+      settle(rep);
+      redrawSoon();
+    });
+    if (gen !== shapeGen) return;
+    await pool(todo.filter((rep) => { const sh = shapeMem.get(shapeKey(rep.leg)); return !sh || sh.quick; }).slice(0, 120), 3, async (rep) => {
       if (gen !== shapeGen) return;
       const k = shapeKey(rep.leg);
       if (map.getZoom() < 11) return;
       await M.shape(rep.leg);
       M.measure(rep.leg);
       // A failed request is not remembered as a shape: the line keeps its placeholder and is retried.
-      if (rep.leg.source !== "straight") { shapeMem.set(k, { coords: rep.leg.coords, source: rep.leg.source }); shapeTry.delete(k); }
+      if (rep.leg.source !== "straight" && !rep.leg.quick) { shapeMem.set(k, { coords: rep.leg.coords, source: rep.leg.source }); shapeTry.delete(k); }
       else { const n = (shapeTry.get(k) || { n: 0 }).n + 1; shapeTry.set(k, { n, at: Date.now() + 30000 * n }); }
       if (gen !== shapeGen) return;
       settle(rep);
