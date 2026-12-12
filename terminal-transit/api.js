@@ -272,11 +272,12 @@
   async function laterDeps(sid, start, until) {
     const out = [];
     let t = Math.max(start, Math.floor(nowS() / 900) * 900);
-    for (let i = 0; i < LATER_PAGES && t < until; i++) {
+    for (let i = 0; i < LATER_PAGES && t <= until; i++) {
       const list = ((await fetchLater(sid, zdt(t)))[0].stationboard) || [];
       list.forEach((d) => { if (depTs(d) <= until) out.push(d); });
       const last = Math.max(0, ...list.map(depTs));
-      if (list.length < 2 || last >= until) return { deps: out, covered: until };
+      // A page ending in the minute of `until` may be cut inside that minute: read on from it.
+      if (list.length < 2 || last > until) return { deps: out, covered: until };
       if (last <= t) break;
       t = last;
     }
