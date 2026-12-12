@@ -274,7 +274,8 @@
     let t = Math.max(start, Math.floor(nowS() / 900) * 900);
     for (let i = 0; i < LATER_PAGES && t <= until; i++) {
       const list = ((await fetchLater(sid, zdt(t)))[0].stationboard) || [];
-      list.forEach((d) => { if (depTs(d) <= until) out.push(d); });
+      // Runs after `until` are kept: an estimated boarding time (THROUGH_RUNS) can fall before it. The client cuts at `until`.
+      out.push(...list);
       const last = Math.max(0, ...list.map(depTs));
       // A page ending in the minute of `until` may be cut inside that minute: read on from it.
       if (list.length < 2 || last > until) return { deps: out, covered: until };
