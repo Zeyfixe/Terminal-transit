@@ -418,7 +418,9 @@
     el.laterDeps.disabled = state.laterBusy || full;
     el.laterDeps.textContent = state.laterBusy ? "CHARGEMENT…" : "↓ PLUS TARD";
     el.laterNote.hidden = !state.until;
-    el.laterNote.textContent = state.until ? `JUSQU'À ${fmtTime.format(state.until)}${fmtDay.format(state.until) !== fmtDay.format(now) ? ` (${fmtDay.format(state.until).toUpperCase()})` : ""} · HORAIRE PRÉVU, RETARD SI PUBLIÉ${full ? " · LIMITE ATTEINTE" : ""}` : "";
+    // The board always keeps its first MAX_ROWS departures, which can reach past state.until (quiet stop, one line).
+    const vis = state.visible || [], end = Math.max(state.until, vis.length > state.pastN ? vis[vis.length - 1].sched : 0);
+    el.laterNote.textContent = state.until ? `JUSQU'À ${fmtTime.format(end)}${fmtDay.format(end) !== fmtDay.format(now) ? ` (${fmtDay.format(end).toUpperCase()})` : ""} · HORAIRE PRÉVU, RETARD SI PUBLIÉ${full ? " · LIMITE ATTEINTE" : ""}` : "";
     el.earlierDeps.disabled = state.pastBusy || (!!state.from && now - state.from >= PAST_MAX - 60000);
     el.earlierDeps.textContent = state.pastBusy ? "CHARGEMENT…" : "↑ PLUS TÔT";
     // Past runs: timetable times; a delay is shown only where the source still publishes one.
