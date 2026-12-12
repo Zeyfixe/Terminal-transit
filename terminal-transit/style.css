@@ -100,6 +100,7 @@ h1{margin:6px 0 0;font-size:34px;font-weight:700;letter-spacing:.04em;text-trans
 .row.gone{opacity:.35}
 .row.past.gone{opacity:.6}
 .nowline{border-top:1px solid var(--text);border-bottom:1px solid var(--border);padding:4px 12px;font-size:10px;letter-spacing:.18em;color:var(--text);font-variant-numeric:tabular-nums}
+.nowline.day{border-top-color:var(--border);color:var(--text-muted)}
 .timenav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .timenav[hidden],.timenav [hidden]{display:none}
 .timenav .ghost:disabled{opacity:.5;cursor:progress}

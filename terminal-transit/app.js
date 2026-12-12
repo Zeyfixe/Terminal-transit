@@ -66,11 +66,13 @@
     clock: $("#clock"), date: $("#date"), modes: $("#modes"),
     geo: $("#geo"), lines: $("#lines"), notice: $("#notice"), disrupt: $("#disrupt"), label: $("#stationLabel"),
     timenav: $("#timenav"), earlierDeps: $("#earlierDeps"), nowDeps: $("#nowDeps"), pastNote: $("#pastNote"),
+    laternav: $("#laternav"), laterDeps: $("#laterDeps"), laterNote: $("#laterNote"),
   };
 
   const fmtTime = new Intl.DateTimeFormat("fr-CH", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
   const fmtClock = new Intl.DateTimeFormat("fr-CH", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const fmtDate = new Intl.DateTimeFormat("fr-CH", { timeZone: TZ, weekday: "long", day: "2-digit", month: "long", year: "numeric" });
+  const fmtDay = new Intl.DateTimeFormat("fr-CH", { timeZone: TZ, weekday: "long", day: "2-digit", month: "long" });
 
   const state = {
     station: null, // {id, name, ids?}
@@ -85,6 +87,10 @@
     from: 0, // PLUS TÔT: also list departures since this time (ms); 0 = live default (upcoming only)
     pastN: 0,
     pastBusy: false,
+    until: 0, // PLUS TARD: list every departure scheduled up to this time (ms); 0 = live default (next MAX_ROWS)
+    laterFrom: 0, // where the extra timetable pages start (ms): end of the live board at the first PLUS TARD
+    laterBusy: false,
+    laterEnd: false, // the source's page budget was reached: no further PLUS TARD
   };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -321,7 +327,15 @@
       .filter((d) => state.mode === "all" || d.mode === state.mode);
     renderLines(inMode.filter((d) => pending(d, now)));
     const inLine = inMode.filter((d) => !state.line || lineKey(d) === state.line);
-    const gone = inLine.filter(past), live = inLine.filter((d) => pending(d, now)).slice(0, MAX_ROWS);
+    // After PLUS TARD every departure scheduled up to state.until is listed too (all stops are complete up to there).
+    const gone = inLine.filter(past);
+    const live = inLine.filter((d) => pending(d, now))
+      .filter((d, i) => i < MAX_ROWS || (state.until && d.sched <= state.until)).slice(0, state.until ? LATER_ROWS : MAX_ROWS);
+    // Row budget reached: the list is complete only up to its last row, and stops there.
+    if (state.until && !state.laterBusy && !state.laterEnd && live.length === LATER_ROWS && live[LATER_ROWS - 1].sched < state.until) {
+      state.until = live[LATER_ROWS - 1].sched;
+      state.laterEnd = true;
+    }
     const visible = gone.concat(live);
     state.visible = visible;
     state.pastN = gone.length;
@@ -342,7 +356,9 @@
         const delayTxt = d.delay == null ? "—" : d.delay > 0 ? `+${d.delay} min` : "à l'heure";
         const delayCls = late ? (d.delay >= 5 ? "on big" : "on") : "";
         const nowLine = gone.length && i === gone.length ? `<div class="nowline" role="row"><span role="cell">MAINTENANT · ${fmtTime.format(now)}</span></div>` : "";
-        return `${nowLine}<div class="row tap${cd.cls === "gone" ? " gone" : ""}${was ? " past" : ""}${d.flash ? " flash" : ""}" role="row" tabindex="0" data-i="${i}" aria-label="${esc(`${d.c} ${d.n} vers ${d.to}, ${fmtTime.format(d.sched)} — voir les arrêts`)}">
+        const day = fmtDay.format(d.sched), prevDay = fmtDay.format(i ? visible[i - 1].sched : now);
+        const dayLine = day !== prevDay ? `<div class="nowline day" role="row"><span role="cell">${esc(day.toUpperCase())}</span></div>` : "";
+        return `${nowLine}${dayLine}<div class="row tap${cd.cls === "gone" ? " gone" : ""}${was ? " past" : ""}${d.flash ? " flash" : ""}" role="row" tabindex="0" data-i="${i}" aria-label="${esc(`${d.c} ${d.n} vers ${d.to}, ${fmtTime.format(d.sched)} — voir les arrêts`)}">
           <span class="line" role="cell">${vehicle(d.type, esc(MODE_LABEL[d.type]))}<span class="badge ${d.type}"${opStyle(d)}><span class="c">${esc(d.c)}</span>${d.n ? `<span class="n">${esc(d.n)}</span>` : ""}</span>${d.opLabel ? `<span class="op">${esc(d.opLabel)}</span>` : ""}</span>
           <span class="dest" role="cell">${esc(d.to)}${subStop(d) ? `<small>DEP. ${esc(subStop(d).toUpperCase())}${d.estimated ? ` · <b class="est" title="L'horaire open data fait partir cette course de ${esc(d.estimated.via)} ; heure à ${esc(subStop(d))} estimée (−5 min).">HEURE ESTIMÉE</b> · ${esc(d.estimated.via.split(",").slice(1).join(",").trim().toUpperCase())} ${fmtTime.format(d.estimated.viaTs * 1000)}` : ""}</small>` : ""}${feats(d)}</span>
           <span class="cdw r" role="cell"><span class="cd ${cd.cls}">${cd.text}</span></span>
@@ -391,9 +407,20 @@
 
   // ---------- earlier departures (PLUS TÔT / MAINTENANT) ----------
   const PAST_STEP = 30 * 60000, PAST_MAX = 3 * 3600000;
+  const LATER_STEP = 60 * 60000, LATER_MAX = 24 * 3600000, LATER_ROWS = 400;
   function renderTimeNav(now) {
     el.timenav.hidden = !state.station;
-    el.nowDeps.hidden = el.pastNote.hidden = !state.from;
+    el.nowDeps.hidden = !state.from && !state.until;
+    el.nowDeps.textContent = state.from ? "MAINTENANT ↓" : "MAINTENANT ↑";
+    el.pastNote.hidden = !state.from;
+    el.laternav.hidden = !state.station || !state.lastSync;
+    const full = state.laterEnd || (!!state.until && state.until - now >= LATER_MAX - 60000);
+    el.laterDeps.disabled = state.laterBusy || full;
+    el.laterDeps.textContent = state.laterBusy ? "CHARGEMENT…" : "↓ PLUS TARD";
+    el.laterNote.hidden = !state.until;
+    // The board always keeps its first MAX_ROWS departures, which can reach past state.until (quiet stop, one line).
+    const vis = state.visible || [], end = Math.max(state.until, vis.length > state.pastN ? vis[vis.length - 1].sched : 0);
+    el.laterNote.textContent = state.until ? `JUSQU'À ${fmtTime.format(end)}${fmtDay.format(end) !== fmtDay.format(now) ? ` (${fmtDay.format(end).toUpperCase()})` : ""} · HORAIRE PRÉVU, RETARD SI PUBLIÉ${full ? " · LIMITE ATTEINTE" : ""}` : "";
     el.earlierDeps.disabled = state.pastBusy || (!!state.from && now - state.from >= PAST_MAX - 60000);
     el.earlierDeps.textContent = state.pastBusy ? "CHARGEMENT…" : "↑ PLUS TÔT";
     // Past runs: timetable times; a delay is shown only where the source still publishes one.
@@ -408,11 +435,27 @@
     renderRows();
     load();
   });
+  // ---------- later departures (PLUS TARD) ----------
+  el.laterDeps.addEventListener("click", () => {
+    const now = Date.now();
+    if (state.laterBusy || state.laterEnd) return;
+    // First press: continue from the last row of the unfiltered live board (its first MAX_ROWS departures).
+    const all = state.deps.filter((d) => pending(d, now));
+    const base = state.until || (all.length ? all[Math.min(all.length, MAX_ROWS) - 1].sched : now);
+    if (!state.until) state.laterFrom = Math.floor(base / 60000) * 60000;
+    state.until = Math.min(now + LATER_MAX, Math.ceil((base + LATER_STEP) / 60000) * 60000);
+    state.laterBusy = true;
+    renderRows();
+    load();
+  });
   el.nowDeps.addEventListener("click", () => {
     state.from = 0;
     state.pastBusy = false;
+    state.until = state.laterFrom = 0;
+    state.laterBusy = state.laterEnd = false;
     renderRows();
     load();
+    window.scrollTo(0, 0);
   });
 
   let timer = null;
@@ -426,12 +469,19 @@
     const ids = state.station.ids || [state.station.id];
     const params = new URLSearchParams({ ids: ids.join(","), auto: state.station.ids ? "0" : "1" });
     if (state.from) params.set("from", String(Math.floor(state.from / 1000)));
+    const asked = state.until;
+    if (asked) { params.set("later", String(Math.floor(state.laterFrom / 1000))); params.set("until", String(Math.floor(asked / 1000))); }
     const forId = state.station.id;
     try {
       const res = await ttFetch(`api/board?${params}`, { signal: ctrl.signal, cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (forId !== state.station.id) return;
+      // The source may cover less than asked (page budget): list only what is complete for every stop.
+      if (asked && state.until === asked && data.until > 0 && data.until * 1000 < asked) {
+        state.until = Math.max(state.laterFrom, data.until * 1000);
+        state.laterEnd = true;
+      }
       const first = data.stops && data.stops[0];
       if (state.station.name === "…" && first && first.name) {
         state.station.name = first.name;
@@ -461,6 +511,7 @@
       if (state.ctrl === ctrl) {
         state.ctrl = null;
         state.pastBusy = false;
+        state.laterBusy = false;
         const wait = state.error ? RETRY_MS : REFRESH_MS;
         state.nextSync = Date.now() + wait;
         timer = setTimeout(load, wait);
@@ -477,6 +528,8 @@
     state.station = st;
     state.from = 0;
     state.pastBusy = false;
+    state.until = state.laterFrom = 0;
+    state.laterBusy = state.laterEnd = false;
     pfSeen = new Map();
     state.deps = [];
     state.lastSync = 0;

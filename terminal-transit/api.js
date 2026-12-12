@@ -263,7 +263,29 @@
     return out;
   }
 
-  async function board(ids, auto, from = 0) {
+  // Later departures (PLUS TARD): the timetable from `start` (epoch s) up to `until`, paged. `start` is fixed by
+  // the client (end of the live board when the user first asked) so the pages stay cached between refreshes.
+  // Returns the time actually covered, which is short of `until` when the page budget runs out.
+  const LATER_PAGES = 6;
+  const fetchLater = (sid, dt) => cached(`later:${sid}:${dt}`, 300,
+    () => getJSON(`${API}/stationboard?${enc([["id", sid], ["datetime", dt], ["limit", "80"], ...modeQ(ALL_MODES), ...fieldQ(FIELDS)])}`, 15000));
+  async function laterDeps(sid, start, until) {
+    const out = [];
+    let t = Math.max(start, Math.floor(nowS() / 900) * 900);
+    for (let i = 0; i < LATER_PAGES && t <= until; i++) {
+      const list = ((await fetchLater(sid, zdt(t)))[0].stationboard) || [];
+      // Runs after `until` are kept: an estimated boarding time (THROUGH_RUNS) can fall before it. The client cuts at `until`.
+      out.push(...list);
+      const last = Math.max(0, ...list.map(depTs));
+      // A page ending in the minute of `until` may be cut inside that minute: read on from it.
+      if (list.length < 2 || last > until) return { deps: out, covered: until };
+      if (last <= t) break;
+      t = last;
+    }
+    return { deps: out, covered: Math.min(t, until) };
+  }
+
+  async function board(ids, auto, from = 0, later = 0, until = 0) {
     const safe = (p) => p.then((v) => v, () => null);
     let recent = ids.map((i) => safe(fetchRecent(i)));
     let results = await Promise.all(ids.map((i) => safe(fetchBoard(i))));
@@ -279,6 +301,11 @@
     }
     recent = await Promise.all(recent);
     const past = from ? await Promise.all(ids.map((i) => pastDeps(i, from).catch(() => []))) : [];
+    // A stop whose live board already reaches `until` needs no extra page; one that ends before `later` is paged from its own end.
+    const liveEnd = (r) => Math.max(0, ...((r && r[0].stationboard) || []).map(depTs));
+    const ahead = until ? await Promise.all(ids.map((i, n) => !results[n] || liveEnd(results[n]) >= until
+      ? { deps: [], covered: until }
+      : laterDeps(i, Math.min(later, liveEnd(results[n]) || later), until).catch(() => ({ deps: [], covered: 0, failed: true })))) : [];
     const now = nowS();
     const stops = [], errors = [], seen = new Set();
     let deps = [], stale = false;
@@ -290,7 +317,7 @@
       const st = data.station || {};
       stops.push({ id: st.id || sid, name: st.name || "", coordinate: st.coordinate });
       const back = ((recent[n] && recent[n][0].stationboard) || []).filter((d) => expTs(d) >= now);
-      for (const d of (data.stationboard || []).concat(back, past[n] || [])) {
+      for (const d of (data.stationboard || []).concat(back, past[n] || [], (ahead[n] || {}).deps || [])) {
         const key = JSON.stringify([d.category, d.number, d.to, depTs(d)]);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -299,7 +326,10 @@
     });
     if (!stops.length) throw new Error("upstream unavailable");
     deps = applyThroughRunsBoard(new Set(stops.map((s) => s.id)), deps);
-    return { stops, stationboard: deps, stale, errors, generated: Math.floor(nowS()) };
+    const out = { stops, stationboard: deps, stale, errors, generated: Math.floor(nowS()) };
+    // `until`: how far the merged board is complete for every stop (0 = a later page failed, retry).
+    if (until) out.until = ahead.some((a) => a.failed) ? 0 : Math.floor(Math.min(until, ...ahead.map((a) => a.covered)));
+    return out;
   }
 
   // ---------- full trip (from the origin terminus) ----------
@@ -863,7 +893,10 @@
         const ids = (q.get("ids") || "").split(",").filter((i) => /^\d+$/.test(i.trim())).slice(0, 6);
         if (!ids.length) return { status: 400, body: { error: "ids required" } };
         const from = Math.floor(+q.get("from") || 0), now = nowS();
-        return { status: 200, body: await board(ids, q.get("auto") === "1", from > now - 6 * 3600 && from < now ? from : 0) };
+        const until = Math.floor(+q.get("until") || 0), later = Math.floor(+q.get("later") || 0);
+        const fwd = until > now && until < now + 26 * 3600 && later > now - 26 * 3600 && later < until;
+        return { status: 200, body: await board(ids, q.get("auto") === "1", from > now - 6 * 3600 && from < now ? from : 0,
+          fwd ? later : 0, fwd ? until : 0) };
       }
       if (name === "search") return await search(q);
       if (name === "connections") return await connections(q);
