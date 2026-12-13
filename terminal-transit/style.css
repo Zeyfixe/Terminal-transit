@@ -265,9 +265,9 @@ h1{margin:6px 0 0;font-size:34px;font-weight:700;letter-spacing:.04em;text-trans
   .go{margin-left:0;flex:1}
   .topts input{flex:1;min-width:0}
   .trips .trow.head{display:none}
-  .trips .trow{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"dep arr dur x" "prod prod tr pf";row-gap:10px;padding:12px}
+  .trips .trow{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"dep arr dur x" "dep tr tr x" "prod prod prod pf";row-gap:4px;padding:12px}
   .c-dep{grid-area:dep}.c-arr{grid-area:arr}.c-dur{grid-area:dur}.c-x{grid-area:x}
-  .c-prod{grid-area:prod}.c-tr{grid-area:tr;text-align:right}.c-pf{grid-area:pf}
+  .c-prod{grid-area:prod;margin-top:6px}.c-tr{grid-area:tr;text-align:right;align-self:start}.c-pf{grid-area:pf;margin-top:6px}.c-dur,.c-arr{align-self:end}
   .c-arr::before{content:"→ ";color:var(--dim)}
   .stop{grid-template-columns:96px minmax(0,1fr) auto;gap:10px}
   .stop .dl{display:block;margin:2px 0 0}
