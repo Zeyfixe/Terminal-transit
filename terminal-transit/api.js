@@ -285,29 +285,72 @@
     return { deps: out, covered: Math.min(t, until) };
   }
 
-  // transport.opendata.ch always leaves prognosis.platform empty; search.ch marks a changed platform with "!"
-  // (show_trackchanges). Train departures are matched by category, line or train number and scheduled minute.
+  // transport.opendata.ch always leaves prognosis.platform empty. Current platforms come from the SBB OJP 2.0 API
+  // (EstimatedQuay, needs window.TT_OJP_KEY from config.js) and otherwise from search.ch, which marks a changed
+  // platform with "!" (show_trackchanges). Train departures are matched on scheduled minute and planned platform
+  // (OJP) or on category, line or train number and scheduled minute (search.ch).
   const SEARCH_CH = "https://timetable.search.ch/api/stationboard.json";
+  const OJP = "https://api.opentransportdata.swiss/ojp20", OJP_TTL = 60;
   const NOT_RAIL = /^(B|BUS|NFB|EXB|KB|NB|EV|T|TRAM|NFT|BAT|BAV|FAE|FUN|PB|GB|SL|ASC)$/i;
   const zMin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const minute = (t) => zMin.format(t).replace(",", "");
   const unz = (v) => String(v || "").replace(/^0+(?=.)/, "");
+  const pfNums = (p) => String(p).split("/").map((x) => (x.match(/\d+/) || [x])[0]);
   const fetchTracks = (sid) => cached(`tracks:${sid}`, BOARD_TTL, () => getJSON(`${SEARCH_CH}?${enc([["stop", sid], ["limit", "80"],
     ["show_tracks", "1"], ["show_trackchanges", "1"], ["transportation_types", "train"]])}`, 5000));
+  let ojpOff = 0;
+  const xmlText = (el, tag) => { const n = el && el.getElementsByTagNameNS("*", tag)[0]; return n ? n.textContent.trim() : ""; };
+  async function fetchOjp(sid) {
+    const key = window.TT_OJP_KEY;
+    if (!key || Date.now() < ojpOff) throw new Error("OJP unavailable");
+    const ts = new Date().toISOString(), from = new Date(Date.now() - 300000).toISOString();
+    const body = `<?xml version="1.0" encoding="UTF-8"?><OJP xmlns="http://www.vdv.de/ojp" xmlns:siri="http://www.siri.org.uk/siri" version="2.0"><OJPRequest><siri:ServiceRequest><siri:RequestTimestamp>${ts}</siri:RequestTimestamp><siri:RequestorRef>terminal-transit</siri:RequestorRef><OJPStopEventRequest><siri:RequestTimestamp>${ts}</siri:RequestTimestamp><Location><PlaceRef><siri:StopPointRef>${sid}</siri:StopPointRef></PlaceRef><DepArrTime>${from}</DepArrTime></Location><Params><NumberOfResults>100</NumberOfResults><StopEventType>departure</StopEventType><IncludeRealtimeData>true</IncludeRealtimeData></Params></OJPStopEventRequest></siri:ServiceRequest></OJPRequest></OJP>`;
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const r = await fetch(OJP, { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/xml" }, body, signal: ctrl.signal });
+      if (!r.ok) {
+        if ([401, 403, 429].includes(r.status)) ojpOff = Date.now() + 120000;
+        throw new HttpError(r.status, `OJP HTTP ${r.status}`);
+      }
+      const doc = new DOMParser().parseFromString(await r.text(), "application/xml");
+      const out = {};
+      for (const c of doc.getElementsByTagNameNS("*", "ThisCall")) {
+        const planned = xmlText(c, "PlannedQuay"), est = xmlText(c, "EstimatedQuay");
+        const at = xmlText(c.getElementsByTagNameNS("*", "ServiceDeparture")[0], "TimetabledTime");
+        if (planned && est && at) out[`${minute(new Date(at))}|${planned}`] = est;
+      }
+      return out;
+    } finally {
+      clearTimeout(t);
+    }
+  }
   async function trackChanges(deps) {
     const sids = [...new Set(deps.filter((d) => d.stop && d.stop.platform && !NOT_RAIL.test(d.category || "")).map((d) => d.stopId))];
     if (!sids.length) return deps;
-    const lists = await Promise.all(sids.map((s) => fetchTracks(s).then(([d]) => d.connections || [], () => [])));
-    const moved = new Map();
-    sids.forEach((sid, n) => lists[n].forEach((c) => {
-      const t = String(c.track || "");
-      if (!t.includes("!") || !c.time) return;
-      const at = `${sid}|${String(c["*G"] || "").toUpperCase()}|`, min = `|${String(c.time).slice(0, 16)}`;
-      [c["*L"], c["*Z"]].filter(Boolean).forEach((x) => moved.set(at + unz(x) + min, t.replace(/!/g, "")));
+    const quays = new Map(), moved = new Map();
+    await Promise.all(sids.map(async (sid) => {
+      try {
+        const [m] = await cached(`ojp:${sid}`, OJP_TTL, () => fetchOjp(sid));
+        for (const k in m) quays.set(`${sid}|${k}`, m[k]);
+        return;
+      } catch {}
+      const [d] = await fetchTracks(sid).catch(() => [{}]);
+      (d.connections || []).forEach((c) => {
+        const t = String(c.track || "");
+        if (!t.includes("!") || !c.time) return;
+        const at = `${sid}|${String(c["*G"] || "").toUpperCase()}|`, min = `|${String(c.time).slice(0, 16)}`;
+        [c["*L"], c["*Z"]].filter(Boolean).forEach((x) => moved.set(at + unz(x) + min, t.replace(/!/g, "")));
+      });
     }));
-    if (!moved.size) return deps;
+    if (!quays.size && !moved.size) return deps;
     return deps.map((d) => {
       const st = d.stop || {};
-      const pf = st.departureTimestamp && moved.get(`${d.stopId}|${String(d.category || "").toUpperCase()}|${unz(d.number)}|${zMin.format(st.departureTimestamp * 1000).replace(",", "")}`);
+      if (!st.departureTimestamp || !st.platform) return d;
+      const min = minute(st.departureTimestamp * 1000);
+      const est = quays.get(`${d.stopId}|${min}|${st.platform}`);
+      // "43/44" -> "43" or "5" -> "5E-H" only narrows the planned platform: shown as the platform, not as a change.
+      if (est && pfNums(st.platform).includes(pfNums(est)[0])) return Object.assign({}, d, { stop: Object.assign({}, st, { platform: est }) });
+      const pf = est || moved.get(`${d.stopId}|${String(d.category || "").toUpperCase()}|${unz(d.number)}|${min}`);
       return pf ? Object.assign({}, d, { stop: Object.assign({}, st, { prognosis: Object.assign({}, st.prognosis, { platform: pf }) }) }) : d;
     });
   }
