@@ -285,6 +285,33 @@
     return { deps: out, covered: Math.min(t, until) };
   }
 
+  // transport.opendata.ch always leaves prognosis.platform empty; search.ch marks a changed platform with "!"
+  // (show_trackchanges). Train departures are matched by category, line or train number and scheduled minute.
+  const SEARCH_CH = "https://timetable.search.ch/api/stationboard.json";
+  const NOT_RAIL = /^(B|BUS|NFB|EXB|KB|NB|EV|T|TRAM|NFT|BAT|BAV|FAE|FUN|PB|GB|SL|ASC)$/i;
+  const zMin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const unz = (v) => String(v || "").replace(/^0+(?=.)/, "");
+  const fetchTracks = (sid) => cached(`tracks:${sid}`, BOARD_TTL, () => getJSON(`${SEARCH_CH}?${enc([["stop", sid], ["limit", "80"],
+    ["show_tracks", "1"], ["show_trackchanges", "1"], ["transportation_types", "train"]])}`, 5000));
+  async function trackChanges(deps) {
+    const sids = [...new Set(deps.filter((d) => d.stop && d.stop.platform && !NOT_RAIL.test(d.category || "")).map((d) => d.stopId))];
+    if (!sids.length) return deps;
+    const lists = await Promise.all(sids.map((s) => fetchTracks(s).then(([d]) => d.connections || [], () => [])));
+    const moved = new Map();
+    sids.forEach((sid, n) => lists[n].forEach((c) => {
+      const t = String(c.track || "");
+      if (!t.includes("!") || !c.time) return;
+      const at = `${sid}|${String(c["*G"] || "").toUpperCase()}|`, min = `|${String(c.time).slice(0, 16)}`;
+      [c["*L"], c["*Z"]].filter(Boolean).forEach((x) => moved.set(at + unz(x) + min, t.replace(/!/g, "")));
+    }));
+    if (!moved.size) return deps;
+    return deps.map((d) => {
+      const st = d.stop || {};
+      const pf = st.departureTimestamp && moved.get(`${d.stopId}|${String(d.category || "").toUpperCase()}|${unz(d.number)}|${zMin.format(st.departureTimestamp * 1000).replace(",", "")}`);
+      return pf ? Object.assign({}, d, { stop: Object.assign({}, st, { prognosis: Object.assign({}, st.prognosis, { platform: pf }) }) }) : d;
+    });
+  }
+
   async function board(ids, auto, from = 0, later = 0, until = 0) {
     const safe = (p) => p.then((v) => v, () => null);
     let recent = ids.map((i) => safe(fetchRecent(i)));
@@ -326,6 +353,7 @@
     });
     if (!stops.length) throw new Error("upstream unavailable");
     deps = applyThroughRunsBoard(new Set(stops.map((s) => s.id)), deps);
+    try { deps = await trackChanges(deps); } catch {}
     const out = { stops, stationboard: deps, stale, errors, generated: Math.floor(nowS()) };
     // `until`: how far the merged board is complete for every stop (0 = a later page failed, retry).
     if (until) out.until = ahead.some((a) => a.failed) ? 0 : Math.floor(Math.min(until, ...ahead.map((a) => a.covered)));
