@@ -20,8 +20,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Write config.js with the OJP key
         env:
-          OJP_API_KEY: ${{ secrets.OJP_API_KEY }}
-        run: node -e 'require("fs").writeFileSync("terminal-transit/config.js", "window.TT_OJP_KEY = " + JSON.stringify(process.env.OJP_API_KEY || "") + ";\n")'
+          OJP_API_KEY: ${{ secrets.OJP_API_KEY || vars.OJP_API_KEY }}
+        run: |
+          [ -n "$OJP_API_KEY" ] || echo "::warning::OJP_API_KEY is empty: platform changes fall back to search.ch"
+          node -e 'require("fs").writeFileSync("terminal-transit/config.js", "window.TT_OJP_KEY = " + JSON.stringify(process.env.OJP_API_KEY || "") + ";\n")'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
