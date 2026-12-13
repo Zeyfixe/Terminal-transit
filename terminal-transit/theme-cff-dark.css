@@ -47,7 +47,7 @@ html[data-theme="cff-dark"] .leaflet-marker-icon.sel .lpin{box-shadow:0 0 0 4px 
 html[data-theme="cff-dark"] .veh .vflip img{filter:drop-shadow(0 3px 3px rgba(0,0,0,0.95)) drop-shadow(0 0 10px rgba(213,213,213,0.18))}
 html[data-theme="cff-dark"] .veh .vpict{background:#1b1b1b}
 html[data-theme="cff-dark"] .veh[data-state="waiting"] .vflip img{filter:grayscale(1) brightness(.8) drop-shadow(0 3px 3px #121212)}
-html[data-theme="cff-dark"] .sstop.past .st,html[data-theme="cff-dark"] .sstop.past .sn,html[data-theme="cff-dark"] .sstop.past .sx,html[data-theme="cff-dark"] .sstop.past .st small,html[data-theme="cff-dark"] .sstop.past .spf,html[data-theme="cff-dark"] .sstop.past .sdl{color:#616161}
+html[data-theme="cff-dark"] .sstop.past .st,html[data-theme="cff-dark"] .sstop.past .sn,html[data-theme="cff-dark"] .sstop.past .sx,html[data-theme="cff-dark"] .sstop.past .st small,html[data-theme="cff-dark"] .sstop.past .spf,html[data-theme="cff-dark"] .sstop.past .spf.chg,html[data-theme="cff-dark"] .sstop.past .sdl{color:#616161}
 html[data-theme="cff-dark"] .sstop.past .sdot{background:#232323}
 html[data-theme="cff-dark"] .lp-stops li.past{color:#616161}
 html[data-theme="cff-dark"] .lp-stops li.past .t,html[data-theme="cff-dark"] .lp-stops li.past .dl{color:#535353}

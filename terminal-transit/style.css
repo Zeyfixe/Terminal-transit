@@ -427,6 +427,8 @@ html.maplock,html.maplock body{overflow:hidden}
 .sstop .sx{display:flex;gap:8px;align-items:center;font-size:9px;letter-spacing:.16em}
 .sdl.late{color:var(--warn)}.sdl.ok{color:var(--text-muted)}
 .spf{color:var(--text-muted)}
+.spf.chg{color:var(--warn);font-weight:700}
+.spf.chg s{color:var(--text-muted);font-weight:400}
 .smsg{padding:24px 16px;font-size:11px;letter-spacing:.2em;color:var(--text-muted)}
 .sheetfoot .go{margin-left:0}
 .sheetfoot .go:disabled{opacity:.35;cursor:not-allowed}
@@ -611,7 +613,7 @@ body.noscroll{overflow:hidden}
 .sstop::before{border-left:2px solid var(--text)}
 .sstop.past{opacity:1}
 .sstop.past::before{border-left-color:var(--dim)}
-.sstop.past .st,.sstop.past .sn,.sstop.past .sx,.sstop.past .st small,.sstop.past .spf,.sstop.past .sdl{color:#5f5c55}
+.sstop.past .st,.sstop.past .sn,.sstop.past .sx,.sstop.past .st small,.sstop.past .spf,.sstop.past .spf.chg,.sstop.past .sdl{color:#5f5c55}
 .sstop.past .sdot{border-color:var(--dim);background:#151412}
 .sstop.past.first .sdot,.sstop.past.last .sdot{background:var(--dim)}
 .sstop.past .mytag,.sstop.past .est{opacity:.55}

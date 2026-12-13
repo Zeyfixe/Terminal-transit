@@ -872,7 +872,9 @@
           <span class="st">${p.estimated ? "~" : ""}${ts ? fmtTime.format(ts) : "—"}${arr}</span>
           <span class="sdot" aria-hidden="true"></span>
           <span class="sn">${esc(p.station.name || "—")}${i === at && at > 0 ? ` <b class="mytag">VOTRE ARRÊT</b>` : ""}${p.estimated ? ` <b class="est">HEURE ESTIMÉE</b>` : ""}</span>
-          <span class="sx">${delayTag(p.delay)}${p.platform ? `<span class="spf">${d.mode === "train" ? "VOIE" : "QUAI"} ${esc(String(p.platform).replace(/!$/, ""))}</span>` : ""}</span>
+          <span class="sx">${delayTag(p.delay)}${i === at && d.platformChanged
+            ? `<span class="spf chg" title="Changement de voie">${d.mode === "train" ? "VOIE" : "QUAI"} <s>${esc(d.planned)}</s> ${esc(d.platform)}!</span>`
+            : p.platform ? `<span class="spf">${d.mode === "train" ? "VOIE" : "QUAI"} ${esc(String(p.platform).replace(/!$/, ""))}</span>` : ""}</span>
         </li>`;
         const veh = v && v.state === "moving" && v.i === i && i < pl.length - 1
           ? `<li class="sveh" aria-label="Position estimée"><span class="st"></span><span class="vdot" aria-hidden="true"></span><span class="sn">${vname} ICI · POSITION ESTIMÉE</span></li>` : "";

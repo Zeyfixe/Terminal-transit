@@ -287,7 +287,7 @@
 
   // transport.opendata.ch always leaves prognosis.platform empty. Current platforms come from the SBB OJP 2.0 API
   // (EstimatedQuay, needs window.TT_OJP_KEY from config.js) and otherwise from search.ch, which marks a changed
-  // platform with "!" (show_trackchanges). Train departures are matched on scheduled minute and planned platform
+  // platform with "!" (show_trackchanges). Train departures are matched on scheduled minute and line or train number
   // (OJP) or on category, line or train number and scheduled minute (search.ch).
   const SEARCH_CH = "https://timetable.search.ch/api/stationboard.json";
   const OJP = "https://api.opentransportdata.swiss/ojp20", OJP_TTL = 60;
@@ -313,11 +313,12 @@
         throw new HttpError(r.status, `OJP HTTP ${r.status}`);
       }
       const doc = new DOMParser().parseFromString(await r.text(), "application/xml");
-      const out = {};
-      for (const c of doc.getElementsByTagNameNS("*", "ThisCall")) {
+      const out = [];
+      for (const ev of doc.getElementsByTagNameNS("*", "StopEvent")) {
+        const c = ev.getElementsByTagNameNS("*", "ThisCall")[0];
         const planned = xmlText(c, "PlannedQuay"), est = xmlText(c, "EstimatedQuay");
-        const at = xmlText(c.getElementsByTagNameNS("*", "ServiceDeparture")[0], "TimetabledTime");
-        if (planned && est && at) out[`${minute(new Date(at))}|${planned}`] = est;
+        const at = xmlText(c && c.getElementsByTagNameNS("*", "ServiceDeparture")[0], "TimetabledTime");
+        if (planned && est && at) out.push({ min: minute(new Date(at)), planned, est, name: xmlText(ev, "PublishedServiceName").toUpperCase(), num: unz(xmlText(ev, "TrainNumber")) });
       }
       return out;
     } finally {
@@ -330,8 +331,8 @@
     const quays = new Map(), moved = new Map();
     await Promise.all(sids.map(async (sid) => {
       try {
-        const [m] = await cached(`ojp:${sid}`, OJP_TTL, () => fetchOjp(sid));
-        for (const k in m) quays.set(`${sid}|${k}`, m[k]);
+        const [m] = await cached(`ojp2:${sid}`, OJP_TTL, () => fetchOjp(sid));
+        for (const q of m) { const k = `${sid}|${q.min}`; quays.set(k, (quays.get(k) || []).concat(q)); }
         return;
       } catch {}
       const [d] = await fetchTracks(sid).catch(() => [{}]);
@@ -347,10 +348,16 @@
       const st = d.stop || {};
       if (!st.departureTimestamp || !st.platform) return d;
       const min = minute(st.departureTimestamp * 1000);
-      const est = quays.get(`${d.stopId}|${min}|${st.platform}`);
+      // The same train is found by line ("R4") or train number; transport.opendata.ch may already list the new platform as planned.
+      const cat = String(d.category || "").toUpperCase(), num = unz(d.number), here = quays.get(`${d.stopId}|${min}`) || [];
+      let hit = here.filter((q) => q.name === cat + num || q.num === num);
+      if (hit.length > 1) hit = hit.filter((q) => q.planned === st.platform || q.est === st.platform);
+      if (!hit.length) hit = here.filter((q) => q.planned === st.platform);
+      const q = hit.length === 1 ? hit[0] : null;
       // "43/44" -> "43" or "5" -> "5E-H" only narrows the planned platform: shown as the platform, not as a change.
-      if (est && pfNums(st.platform).includes(pfNums(est)[0])) return Object.assign({}, d, { stop: Object.assign({}, st, { platform: est }) });
-      const pf = est || moved.get(`${d.stopId}|${String(d.category || "").toUpperCase()}|${unz(d.number)}|${min}`);
+      if (q && pfNums(q.planned).includes(pfNums(q.est)[0])) return Object.assign({}, d, { stop: Object.assign({}, st, { platform: q.est }) });
+      if (q) return Object.assign({}, d, { stop: Object.assign({}, st, { platform: q.planned, prognosis: Object.assign({}, st.prognosis, { platform: q.est }) }) });
+      const pf = moved.get(`${d.stopId}|${String(d.category || "").toUpperCase()}|${unz(d.number)}|${min}`);
       return pf ? Object.assign({}, d, { stop: Object.assign({}, st, { prognosis: Object.assign({}, st.prognosis, { platform: pf }) }) }) : d;
     });
   }

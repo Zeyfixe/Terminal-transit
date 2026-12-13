@@ -47,7 +47,7 @@ html[data-theme="bls-light"] .leaflet-marker-icon.sel .lpin{box-shadow:0 0 0 4px
 html[data-theme="bls-light"] .veh .vflip img{filter:drop-shadow(0 3px 3px rgba(0,0,0,0.209)) drop-shadow(0 0 10px rgba(41,47,53,0.18))}
 html[data-theme="bls-light"] .veh .vpict{background:#f6f6f6}
 html[data-theme="bls-light"] .veh[data-state="waiting"] .vflip img{filter:grayscale(1) brightness(.8) drop-shadow(0 3px 3px #ffffff)}
-html[data-theme="bls-light"] .sstop.past .st,html[data-theme="bls-light"] .sstop.past .sn,html[data-theme="bls-light"] .sstop.past .sx,html[data-theme="bls-light"] .sstop.past .st small,html[data-theme="bls-light"] .sstop.past .spf,html[data-theme="bls-light"] .sstop.past .sdl{color:#a8abad}
+html[data-theme="bls-light"] .sstop.past .st,html[data-theme="bls-light"] .sstop.past .sn,html[data-theme="bls-light"] .sstop.past .sx,html[data-theme="bls-light"] .sstop.past .st small,html[data-theme="bls-light"] .sstop.past .spf,html[data-theme="bls-light"] .sstop.past .spf.chg,html[data-theme="bls-light"] .sstop.past .sdl{color:#a8abad}
 html[data-theme="bls-light"] .sstop.past .sdot{background:#eceded}
 html[data-theme="bls-light"] .lp-stops li.past{color:#a8abad}
 html[data-theme="bls-light"] .lp-stops li.past .t,html[data-theme="bls-light"] .lp-stops li.past .dl{color:#b7b9bb}
