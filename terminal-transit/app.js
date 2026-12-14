@@ -133,6 +133,9 @@
   }
   const opStyle = (b) => (b && b.col ? ` data-op${b.opKnown ? "" : " data-op-unknown"} style="--op:${b.col};--opt:${b.ink}"` : "");
 
+  const fold = (v) => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const EV_RE = /ersatz|remplacement/i;
+  const EV_BADGE = '<span class="evb" role="img" aria-label="Bus de remplacement ferroviaire" title="Bus de remplacement ferroviaire (Ersatzverkehr)">[BUS-EV]</span>';
   function badge(d) {
     const cat = (d.category || "").toUpperCase();
     const type = TYPE[cat] || "train";
@@ -146,8 +149,10 @@
     const base = op.split("-")[0];
     const opN = OPERATORS[op] || OPERATORS[base] || base.toUpperCase();
     const opName = net ? `${net} · ${opN}` : opN;
-    const opLabel = [MODE_LABEL[type], opName].filter(Boolean).join(" · ");
-    return { type, mode: GROUP[type] || "train", c, n, opLabel, net: net || opN, ...opColor(op, type) };
+    // Rail-replacement bus: category EV, or a bus whose labels say Ersatz(verkehr) / remplacement.
+    const ev = cat === "EV" || (type === "bus" && EV_RE.test(fold([d.number, d.operator, d.to].filter(Boolean).join(" "))));
+    const opLabel = [ev ? "BUS DE REMPLACEMENT" : MODE_LABEL[type], opName].filter(Boolean).join(" · ");
+    return { type, mode: GROUP[type] || "train", c, n, ev, opLabel, net: net || opN, ...opColor(op, type) };
   }
 
   const capVal = (v) => ([1, 2, 3].includes(Number(v)) ? Number(v) : null);
@@ -358,8 +363,8 @@
         const nowLine = gone.length && i === gone.length ? `<div class="nowline" role="row"><span role="cell">MAINTENANT · ${fmtTime.format(now)}</span></div>` : "";
         const day = fmtDay.format(d.sched), prevDay = fmtDay.format(i ? visible[i - 1].sched : now);
         const dayLine = day !== prevDay ? `<div class="nowline day" role="row"><span role="cell">${esc(day.toUpperCase())}</span></div>` : "";
-        return `${nowLine}${dayLine}<div class="row tap${cd.cls === "gone" ? " gone" : ""}${was ? " past" : ""}${d.flash ? " flash" : ""}" role="row" tabindex="0" data-i="${i}" aria-label="${esc(`${d.c} ${d.n} vers ${d.to}, ${fmtTime.format(d.sched)} — voir les arrêts`)}">
-          <span class="line" role="cell">${vehicle(d.type, esc(MODE_LABEL[d.type]))}<span class="badge ${d.type}"${opStyle(d)}><span class="c">${esc(d.c)}</span>${d.n ? `<span class="n">${esc(d.n)}</span>` : ""}</span>${d.opLabel ? `<span class="op">${esc(d.opLabel)}</span>` : ""}</span>
+        return `${nowLine}${dayLine}<div class="row tap${cd.cls === "gone" ? " gone" : ""}${was ? " past" : ""}${d.flash ? " flash" : ""}" role="row" tabindex="0" data-i="${i}" aria-label="${esc(`${d.ev ? "Bus de remplacement" : d.c} ${d.n} vers ${d.to}, ${fmtTime.format(d.sched)} — voir les arrêts`)}">
+          <span class="line" role="cell">${d.ev ? `${EV_BADGE}${d.n ? `<span class="badge bus"><span class="n">${esc(d.n)}</span></span>` : ""}` : `${vehicle(d.type, esc(MODE_LABEL[d.type]))}<span class="badge ${d.type}"${opStyle(d)}><span class="c">${esc(d.c)}</span>${d.n ? `<span class="n">${esc(d.n)}</span>` : ""}</span>`}${d.opLabel ? `<span class="op">${esc(d.opLabel)}</span>` : ""}</span>
           <span class="dest" role="cell">${esc(d.to)}${subStop(d) ? `<small>DEP. ${esc(subStop(d).toUpperCase())}${d.estimated ? ` · <b class="est" title="L'horaire open data fait partir cette course de ${esc(d.estimated.via)} ; heure à ${esc(subStop(d))} estimée (−5 min).">HEURE ESTIMÉE</b> · ${esc(d.estimated.via.split(",").slice(1).join(",").trim().toUpperCase())} ${fmtTime.format(d.estimated.viaTs * 1000)}` : ""}</small>` : ""}${feats(d)}</span>
           <span class="cdw r" role="cell"><span class="cd ${cd.cls}">${cd.text}</span></span>
           <span class="meta">
