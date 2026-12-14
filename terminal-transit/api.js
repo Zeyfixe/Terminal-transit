@@ -295,6 +295,9 @@
   const zMin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
   const minute = (t) => zMin.format(t).replace(",", "");
   const unz = (v) => String(v || "").replace(/^0+(?=.)/, "");
+  // "IC 1", "ic1" and "IC-1" compare equal; a train number keeps its digits only ("IC 00708" -> "708").
+  function trainKey(v) { return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function trainNum(v) { return unz(String(v || "").replace(/\D/g, "")); }
   const pfNums = (p) => String(p).split("/").map((x) => (x.match(/\d+/) || [x])[0]);
   const fetchTracks = (sid) => cached(`tracks:${sid}`, BOARD_TTL, () => getJSON(`${SEARCH_CH}?${enc([["stop", sid], ["limit", "80"],
     ["show_tracks", "1"], ["show_trackchanges", "1"], ["transportation_types", "train"]])}`, 5000));
@@ -313,12 +316,13 @@
         throw new HttpError(r.status, `OJP HTTP ${r.status}`);
       }
       const doc = new DOMParser().parseFromString(await r.text(), "application/xml");
+      if (doc.querySelector("parsererror")) throw new Error("OJP XML malformed");
       const out = [];
       for (const ev of doc.getElementsByTagNameNS("*", "StopEvent")) {
         const c = ev.getElementsByTagNameNS("*", "ThisCall")[0];
         const planned = xmlText(c, "PlannedQuay"), est = xmlText(c, "EstimatedQuay");
         const at = xmlText(c && c.getElementsByTagNameNS("*", "ServiceDeparture")[0], "TimetabledTime");
-        if (planned && est && at) out.push({ min: minute(new Date(at)), planned, est, name: xmlText(ev, "PublishedServiceName").toUpperCase(), num: unz(xmlText(ev, "TrainNumber")) });
+        if (planned && est && at) out.push({ min: minute(new Date(at)), planned, est, name: trainKey(xmlText(ev, "PublishedServiceName")), num: trainNum(xmlText(ev, "TrainNumber")) });
       }
       return out;
     } finally {
@@ -352,7 +356,8 @@
       const min = minute(st.departureTimestamp * 1000);
       // The same train is found by line ("R4") or train number; transport.opendata.ch may already list the new platform as planned.
       const cat = String(d.category || "").toUpperCase(), num = unz(d.number), here = quays.get(`${d.stopId}|${min}`) || [];
-      let hit = here.filter((q) => q.name === cat + num || q.num === num);
+      const names = [trainKey(cat + num), trainKey(d.number)], digits = trainNum(d.number);
+      let hit = here.filter(function (q) { return (q.name && names.indexOf(q.name) >= 0) || (digits && q.num === digits); });
       if (hit.length > 1) hit = hit.filter((q) => q.planned === st.platform || q.est === st.platform);
       if (!hit.length) hit = here.filter((q) => q.planned === st.platform);
       const q = hit.length === 1 ? hit[0] : null;
