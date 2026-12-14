@@ -377,7 +377,9 @@
     return `<span class="tm${late ? " late" : ""}">${fmtTime.format(i.sched)}</span>${late ? `<span class="dl${i.delay >= 5 ? " big" : ""}">+${i.delay} min</span>` : ""}`;
   }
   const pfCell = (i, word = "VOIE") => i && i.platform
-    ? `<span class="pf${i.platformChanged ? " chg" : ""}" title="${i.platformChanged ? "Changement de voie" : word}">${word} ${esc(i.platform)}${i.platformChanged ? "!" : ""}</span>`
+    ? i.platformChanged
+      ? `<span class="pf chg" title="Changement de voie">${word} <s class="pfold">${esc(i.planned)}</s><b class="pfnew">${esc(i.platform)}</b></span>`
+      : `<span class="pf" title="${word}">${word} ${esc(i.platform)}</span>`
     : `<span class="pf dim">—</span>`;
 
   function productBadges(c) {

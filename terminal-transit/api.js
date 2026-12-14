@@ -300,10 +300,10 @@
     ["show_tracks", "1"], ["show_trackchanges", "1"], ["transportation_types", "train"]])}`, 5000));
   let ojpOff = 0;
   const xmlText = (el, tag) => { const n = el && el.getElementsByTagNameNS("*", tag)[0]; return n ? n.textContent.trim() : ""; };
-  async function fetchOjp(sid) {
+  async function fetchOjp(sid, at) {
     const key = window.TT_OJP_KEY;
     if (!key || Date.now() < ojpOff) throw new Error("OJP unavailable");
-    const ts = new Date().toISOString(), from = new Date(Date.now() - 300000).toISOString();
+    const ts = new Date().toISOString(), from = new Date((at || Date.now()) - 300000).toISOString();
     const body = `<?xml version="1.0" encoding="UTF-8"?><OJP xmlns="http://www.vdv.de/ojp" xmlns:siri="http://www.siri.org.uk/siri" version="2.0"><OJPRequest><siri:ServiceRequest><siri:RequestTimestamp>${ts}</siri:RequestTimestamp><siri:RequestorRef>terminal-transit</siri:RequestorRef><OJPStopEventRequest><siri:RequestTimestamp>${ts}</siri:RequestTimestamp><Location><PlaceRef><siri:StopPointRef>${sid}</siri:StopPointRef></PlaceRef><DepArrTime>${from}</DepArrTime></Location><Params><NumberOfResults>100</NumberOfResults><StopEventType>departure</StopEventType><IncludeRealtimeData>true</IncludeRealtimeData></Params></OJPStopEventRequest></siri:ServiceRequest></OJPRequest></OJP>`;
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 6000);
     try {
@@ -325,13 +325,15 @@
       clearTimeout(t);
     }
   }
-  async function trackChanges(deps) {
+  // `timed`: look each stop up from its earliest listed departure (itinerary legs) instead of from now.
+  async function trackChanges(deps, timed) {
     const sids = [...new Set(deps.filter((d) => d.stop && d.stop.platform && !NOT_RAIL.test(d.category || "")).map((d) => d.stopId))];
     if (!sids.length) return deps;
     const quays = new Map(), moved = new Map();
     await Promise.all(sids.map(async (sid) => {
       try {
-        const [m] = await cached(`ojp2:${sid}`, OJP_TTL, () => fetchOjp(sid));
+        const t0 = timed ? Math.min(...deps.filter((d) => d.stopId === sid).map((d) => d.stop.departureTimestamp)) : 0;
+        const [m] = await cached(timed ? `ojp2:${sid}:${Math.floor(t0 / 600)}` : `ojp2:${sid}`, OJP_TTL, () => fetchOjp(sid, t0 * 1000));
         for (const q of m) { const k = `${sid}|${q.min}`; quays.set(k, (quays.get(k) || []).concat(q)); }
         return;
       } catch {}
@@ -663,6 +665,19 @@
     }
     merged.sort((a, b) => ((a.from || {}).departureTimestamp || 0) - ((b.from || {}).departureTimestamp || 0)
       || ((a.to || {}).arrivalTimestamp || 0) - ((b.to || {}).arrivalTimestamp || 0));
+    try {
+      // Current platforms for train legs leaving within 3 h (at most 8 stations per search).
+      const legs = [], sids = new Set();
+      merged.forEach((c) => (c.sections || []).forEach((s) => {
+        const d = s.departure || {}, id = (d.station || {}).id;
+        if (!s.journey || !id || !d.platform || !d.departureTimestamp || d.departureTimestamp > now + 10800) return;
+        if (!sids.has(id) && sids.size >= 8) return;
+        sids.add(id);
+        legs.push(s);
+      }));
+      const fixed = await trackChanges(legs.map((s) => ({ stopId: s.departure.station.id, stop: s.departure, category: s.journey.category, number: s.journey.number })), true);
+      fixed.forEach((d, i) => { legs[i].departure = d.stop; });
+    } catch {}
     return { status: 200, body: { connections: merged, from: meta.from, to: meta.to, stale } };
   }
 

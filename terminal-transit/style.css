@@ -96,7 +96,7 @@ h1{margin:6px 0 0;font-size:34px;font-weight:700;letter-spacing:.04em;text-trans
 .row .delay.on{color:var(--warn);font-weight:700}
 .row .delay.big{color:var(--alert)}
 .row .pf{font-weight:700;font-size:15px}
-.row .pf.chg{color:var(--warn)}
+.row .pf.chg{color:var(--text)}
 .row.gone{opacity:.35}
 .row.past.gone{opacity:.6}
 .nowline{border-top:1px solid var(--text);border-bottom:1px solid var(--border);padding:4px 12px;font-size:10px;letter-spacing:.18em;color:var(--text);font-variant-numeric:tabular-nums}
@@ -230,7 +230,9 @@ h1{margin:6px 0 0;font-size:34px;font-weight:700;letter-spacing:.04em;text-trans
 .c-pf{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .pf{font-weight:700;font-size:12px;letter-spacing:.08em}
 .pf.dim{color:var(--dim)}
-.pf.chg{color:var(--warn)}
+.pf.chg{color:var(--text)}
+.pfold{color:var(--text-muted);font-weight:400;text-decoration-thickness:1px;margin-right:5px}
+.pfnew{display:inline-block;padding:1px 5px;background:var(--text);color:var(--bg);font-weight:700}
 .chgflag{font-size:9px;letter-spacing:.16em;color:var(--warn)}
 .c-x{color:var(--text-muted);font-size:16px;text-align:right}
 .legs{border-top:1px dashed var(--border);background:var(--bg);padding:14px 16px 18px 16px;display:flex;flex-direction:column;gap:10px}
@@ -428,8 +430,7 @@ html.maplock,html.maplock body{overflow:hidden}
 .sstop .sx{display:flex;gap:8px;align-items:center;font-size:9px;letter-spacing:.16em}
 .sdl.late{color:var(--warn)}.sdl.ok{color:var(--text-muted)}
 .spf{color:var(--text-muted)}
-.spf.chg{color:var(--warn);font-weight:700}
-.spf.chg s{color:var(--text-muted);font-weight:400}
+.spf.chg{color:var(--text);font-weight:700}
 .smsg{padding:24px 16px;font-size:11px;letter-spacing:.2em;color:var(--text-muted)}
 .sheetfoot .go{margin-left:0}
 .sheetfoot .go:disabled{opacity:.35;cursor:not-allowed}
@@ -472,7 +473,7 @@ body.noscroll{overflow:hidden}
 .occ b{font-weight:400;margin-left:5px}
 .occ.o2{color:var(--text)}
 .occ.o3{color:var(--warn);border-color:var(--warn)}
-.row .pf .pfold{color:var(--dim);font-weight:400;font-size:12px;margin-right:5px}
+.row .pf .pfold{font-size:12px}
 .row.flash{animation:pfflash 1.4s ease-out 3}
 @keyframes pfflash{0%{background:rgba(232,176,74,.22)}100%{background:transparent}}
 .disrupt{border:1px solid var(--border);border-left:3px solid var(--alert);background:var(--surface);padding:7px 10px;font-size:10px;letter-spacing:.06em}

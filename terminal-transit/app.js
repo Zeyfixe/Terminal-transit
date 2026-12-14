@@ -370,7 +370,7 @@
           <span class="meta">
             <span class="sched r${late ? " late" : ""}" role="cell">${d.estimated ? "~" : ""}${fmtTime.format(d.sched)}</span>
             <span class="delay r ${delayCls}" role="cell"${was && d.delay == null ? ` title="Aucun retard publié pour ce départ passé : heure prévue seulement"` : ""}>${delayTxt}</span>
-            <span class="pf r${d.platformChanged ? " chg" : ""}" role="cell" title="${d.platformChanged ? "Changement de voie" : "Voie"}">${d.platform ? `<span class="pfl">${d.mode === "train" ? "VOIE" : "QUAI"} </span>${d.platformChanged ? `<s class="pfold">${esc(d.planned)}</s>` : ""}${esc(d.platform)}${d.platformChanged ? "!" : ""}` : "—"}</span>
+            <span class="pf r${d.platformChanged ? " chg" : ""}" role="cell" title="${d.platformChanged ? "Changement de voie" : "Voie"}">${d.platform ? `<span class="pfl">${d.mode === "train" ? "VOIE" : "QUAI"} </span>${d.platformChanged ? `<s class="pfold">${esc(d.planned)}</s><b class="pfnew">${esc(d.platform)}</b>` : esc(d.platform)}` : "—"}</span>
           </span>
         </div>`;
       }).join("");
@@ -878,7 +878,7 @@
           <span class="sdot" aria-hidden="true"></span>
           <span class="sn">${esc(p.station.name || "—")}${i === at && at > 0 ? ` <b class="mytag">VOTRE ARRÊT</b>` : ""}${p.estimated ? ` <b class="est">HEURE ESTIMÉE</b>` : ""}</span>
           <span class="sx">${delayTag(p.delay)}${i === at && d.platformChanged
-            ? `<span class="spf chg" title="Changement de voie">${d.mode === "train" ? "VOIE" : "QUAI"} <s>${esc(d.planned)}</s> ${esc(d.platform)}!</span>`
+            ? `<span class="spf chg" title="Changement de voie">${d.mode === "train" ? "VOIE" : "QUAI"} <s class="pfold">${esc(d.planned)}</s><b class="pfnew">${esc(d.platform)}</b></span>`
             : p.platform ? `<span class="spf">${d.mode === "train" ? "VOIE" : "QUAI"} ${esc(String(p.platform).replace(/!$/, ""))}</span>` : ""}</span>
         </li>`;
         const veh = v && v.state === "moving" && v.i === i && i < pl.length - 1
