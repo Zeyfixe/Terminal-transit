@@ -20,9 +20,9 @@ Keys: `A/T/B` mode · `G` autour de moi (nearest stop via browser geolocation) �
 
 Note: transport.opendata.ch has no stop named "Eikenøtt"; the group merges the nearest stops, `Gland, Borgeaud` (8581927) and `Gland, Communet` (8583432).
 
-## TPN 811 at Gland, gare nord (estimated departures)
+## TPN 817 at Gland, gare nord (estimated departures)
 
-In the open-data timetable most TPN 811 runs towards Nyon start at `Gland, Mont Blanc sud` (8594161), and the previous run ends at `Gland, gare nord` (8570030) at :23; only a few runs (e.g. 16:36, 05:36–08:36) are published from gare nord. Riders board these buses at gare nord, so `api.js` (`THROUGH_RUNS`) adds those runs to gare nord at the Mont Blanc sud time minus 5 min (the published Mont Blanc sud → gare nord running time), marked `~` / HEURE ESTIMÉE in both Départs and Itinéraire. Planner searches from a hub stop also query the other stops of the hub (`HUB_GROUPS`).
+TPN 817 (numbered 811 until the December 2026 timetable) runs Gland – Nyon. The open-data timetable now publishes its runs towards Nyon from `Gland, gare nord` (8570030) at :34, then `Gland, Mont Blanc sud` (8594161) at :37. If a run is published only from Mont Blanc sud, `api.js` (`THROUGH_RUNS`) adds it to gare nord at the Mont Blanc sud time minus 3 min, marked `~` / HEURE ESTIMÉE in both Départs and Itinéraire; runs already published from gare nord are not duplicated. Planner searches from a hub stop also query the other stops of the hub (`HUB_GROUPS`).
 
 ## Route map
 

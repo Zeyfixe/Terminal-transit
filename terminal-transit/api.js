@@ -11,7 +11,7 @@
   const LOCAL_MODES = ["bus", "tramway", "ship", "cableway"];
   // Rail station + the bus stops around it (mirrors the presets in app.js).
   const HUB_GROUPS = [
-    ["8501031", "8570030", "8581935", "8594161"], // Gland: gare, gare nord, gare sud, Mont Blanc sud (TPN 811)
+    ["8501031", "8570030", "8581935", "8594161"], // Gland: gare, gare nord, gare sud, Mont Blanc sud (TPN 817)
     ["8581927", "8583432"], // Gland Eikenøtt: Borgeaud, Communet
     ["8501030", "8570000", "8501227"], // Nyon: gare, Nyon gare (bus), Nyon (lac)
     ["8501008", "8587057"], // Genève Cornavin
@@ -19,13 +19,13 @@
   ];
   const HUBS = {};
   HUB_GROUPS.forEach((g) => g.forEach((i) => { HUBS[i] = g; }));
-  // Some TPN 811 runs towards Nyon physically start at Gland, gare nord, but the open-data
-  // timetable starts them at Gland, Mont Blanc sud. Departures from `stop` are estimated as
-  // the `via` departure minus `lead_s` and flagged as estimated.
+  // TPN 817 (811 until Dec 2026) towards Nyon boards at Gland, gare nord. When the open-data
+  // timetable starts a run at Gland, Mont Blanc sud instead, its departure from `stop` is
+  // estimated as the `via` departure minus `lead_s` and flagged as estimated.
   const THROUGH_RUNS = [
-    { operator: "TPN", number: "811", stop: "8570030", stop_name: "Gland, gare nord",
+    { operator: "TPN", number: "817", stop: "8570030", stop_name: "Gland, gare nord",
       stop_xy: { x: 46.420087, y: 6.268902 },
-      via: "8594161", via_name: "Gland, Mont Blanc sud", lead_s: 300 },
+      via: "8594161", via_name: "Gland, Mont Blanc sud", lead_s: 180 },
   ];
   const THROUGH_DEDUP_S = 480;
 
@@ -567,7 +567,7 @@
           && j.to !== r.stop_name && secs.slice(0, i).every((x) => !x.journey))) { out.push(c); continue; }
         const ts = dep.departureTimestamp || 0;
         const est = ts - r.lead_s;
-        if (realFromStop(real, est)) { out.push(c); continue; }
+        if (realFromStop(real, est)) continue; // same bus, already listed from `stop`
         const k = `${ts}|${(c.to || {}).arrivalTimestamp}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -603,9 +603,9 @@
       const url = `${API}/connections?${enc(qq.concat(modeQ(modes), fieldQ(CONN_FIELDS)))}`;
       return cached(`conn:${tag}:${origin || ""}:${JSON.stringify(base)}:${bucket}`, 20, () => getJSON(url, 15000));
     };
-    // Fastest-first ranking hides slower bus routes (e.g. Gland -> Nyon by TPN 811): merge an
+    // Fastest-first ranking hides slower bus routes (e.g. Gland -> Nyon by TPN 817): merge an
     // all-modes query with a bus/tram/boat-only query, and from a hub stop also search from the
-    // hub's other stops (TPN 811 leaves Gland from Mont Blanc sud in the published data).
+    // hub's other stops (some lines leave a hub from another of its stops in the published data).
     const alts = arrival ? [] : (HUBS[frm] || []).filter((i) => i !== frm);
     const jobs = [fetchC(ALL_MODES, "all"), fetchC(LOCAL_MODES, "local")].concat(alts.map((i) => fetchC(LOCAL_MODES, "hub", i)));
     const settled = await Promise.allSettled(jobs);
@@ -750,7 +750,7 @@
       let best = null;
       for (let i = from; i < L.length - 1; i++) {
         // Keep the first pass near an intermediate stop (loop lines); the terminus takes the closest point
-        // on the rest of the route, which may first run past it on a one-way loop (811 at Gland, gare nord).
+        // on the rest of the route, which may first run past it on a one-way loop (817 at Gland, gare nord).
         if (best && s !== last && cum[i] - best.at > 300) break;
         const h = proj(q, i);
         if (h.at >= prevAt && h.d <= lim && (!best || h.d < best.d)) best = h;
