@@ -508,7 +508,7 @@ body.noscroll{overflow:hidden}
 #rows .row.tap:hover .pf::after{color:var(--text)}
 @media (max-width:820px){
   .row .line .mi{width:24px;height:24px;flex-basis:24px}
-  .evb{height:24px;padding:0 5px;font-size:11px}
+  .evb{height:24px;padding:0 4px;font-size:11px;letter-spacing:0}
   .row .line .mi svg{width:15px;height:15px}
   #rows .row.tap:hover{transform:none}
   #rows .row.tap .pf::after{content:none}
