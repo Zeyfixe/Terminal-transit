@@ -24,6 +24,12 @@ jobs:
         run: |
           [ -n "$OJP_API_KEY" ] || echo "::warning::OJP_API_KEY is empty: platform changes fall back to search.ch"
           node -e 'require("fs").writeFileSync("terminal-transit/config.js", "window.TT_OJP_KEY = " + JSON.stringify(process.env.OJP_API_KEY || "") + ";\n")'
+      - name: Build ES5 copies for old browsers (legacy/)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/legacy" --no-audit --no-fund @babel/core@7.26.0 @babel/preset-env@7.26.0 core-js-bundle@3.39.0 regenerator-runtime@0.14.1 abortcontroller-polyfill@1.7.5 acorn@8.14.0
+          export NODE_PATH="$RUNNER_TEMP/legacy/node_modules"
+          node terminal-transit/tools/build-legacy.js terminal-transit
+          for f in terminal-transit/legacy/*.js; do node -e 'require("acorn").parse(require("fs").readFileSync(process.argv[1], "utf8"), { ecmaVersion: 5 })' "$f"; done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
