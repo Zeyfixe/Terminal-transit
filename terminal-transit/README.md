@@ -27,3 +27,12 @@ TPN 817 (numbered 811 until the December 2026 timetable) runs Gland – Nyon. Th
 ## Route map
 
 Expanded journeys have VOIR LE TRAJET SUR LA CARTE: a Leaflet map (vendored in `vendor/leaflet`, OpenStreetMap tiles darkened with CSS) with straight lines between the stops of each leg. transport.opendata.ch has no vehicle positions, so the marker is either an animated preview or, during the trip, a position interpolated from timetable times plus reported delays — labelled as such, never as GPS.
+
+## Changelog
+
+### 2026-12-14
+
+- **TPN 811 → 817.** The Gland – Nyon line is numbered 817 since the December 2026 timetable. `THROUGH_RUNS` in `api.js` now targets 817: when a run towards Nyon is published only from `Gland, Mont Blanc sud`, it is added to `Gland, gare nord` 3 minutes earlier (previously 5), marked `~` / HEURE ESTIMÉE. Runs already published from gare nord are not duplicated, in Départs or in Itinéraire.
+- **`[BUS-EV]` badge.** Rail-replacement buses show a compact amber monospace `[BUS-EV]` badge instead of the bus pictogram and BUS label, with the caption BUS DE REMPLACEMENT. A row qualifies when its category is `EV`, or when it is a bus whose line, operator or destination contains "Ersatz" or "Remplacement" (case and accents ignored). Ordinary buses and trains are unchanged. On mobile the badge is narrower so that it stays on one line with a line number of up to 3 digits.
+- **Platform changes.** Wherever a platform has changed, the planned platform is struck through and the current one is shown in an inverted monochrome block: board rows, the departure sheet, itinerary rows and itinerary leg details. Itinerary legs now receive current platforms from the same OJP / search.ch lookup as the board (departure platform of train legs leaving within 3 hours, at most 8 stations per search). The VOIE MODIFIÉE labels and the alert bar stay amber.
+- **OJP hardening.** An OJP answer that is not well-formed XML (`parsererror`) now counts as an OJP failure, so the existing silent fallback to search.ch and the scheduled platform applies. Train matching ignores case, spaces and punctuation in category + number ("IC 1", "ic1", "IC-1") and leading zeros in train numbers; the match on stop and scheduled minute and the rule that drops ambiguous matches are unchanged.
